@@ -1,0 +1,356 @@
+package nginx
+
+import (
+	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Config is the part of an nginx configuration that matters for site discovery.
+type Config struct {
+	Servers   []Server            `json:"servers"`
+	Upstreams map[string]Upstream `json:"upstreams"`
+}
+
+// Upstream is an http-level upstream block.
+type Upstream struct {
+	Name    string   `json:"name"`
+	Servers []string `json:"servers"` // addresses only: "unix:/run/gunicorn/portal.sock", "127.0.0.1:8001"
+	File    string   `json:"file"`
+	Line    int      `json:"line"`
+}
+
+// Server is one http-level server block.
+type Server struct {
+	Names    []string  `json:"names"` // as written: "_", "*.x", ".x", "~regex", "" are kept
+	Listens  []Listen  `json:"listens"`
+	Paths    []Path    `json:"paths"`
+	Backends []Backend `json:"backends"`
+	Redirect string    `json:"redirect,omitempty"` // server-level return 301|302|307|308 <url>, or return <url>
+	File     string    `json:"file"`
+	Line     int       `json:"line"`
+}
+
+// HasContent reports whether the server serves files or passes requests on.
+// False means a redirect, a Certbot stub, "return 404", stub_status and the like.
+func (s Server) HasContent() bool { return len(s.Paths) > 0 || len(s.Backends) > 0 }
+
+type Listen struct {
+	Addr    string `json:"addr"` // "*:80", "[::]:443", "127.0.0.1:8080", "unix:/run/x.sock"
+	Port    int    `json:"port,omitempty"`
+	SSL     bool   `json:"ssl,omitempty"`
+	Default bool   `json:"default,omitempty"` // default_server, or the legacy "default"
+}
+
+type Path struct {
+	Kind     string `json:"kind"`     // "root" | "alias"
+	Path     string `json:"path"`     // "/var/www/shop/public"
+	Location string `json:"location"` // "" at server level, else the location args: "/static/", "~ \\.php$"
+}
+
+type Backend struct {
+	Kind     string   `json:"kind"`               // "fastcgi" | "proxy" | "uwsgi"
+	Target   string   `json:"target"`             // the directive argument as written
+	Upstream string   `json:"upstream,omitempty"` // set when Target names an upstream
+	Addrs    []string `json:"addrs"`              // resolved: "unix:/run/php/php8.2-fpm.sock", "127.0.0.1:3000"
+	Location string   `json:"location"`
+}
+
+var backendKinds = map[string]string{
+	"fastcgi_pass": "fastcgi",
+	"proxy_pass":   "proxy",
+	"uwsgi_pass":   "uwsgi",
+}
+
+// Extract collects http-level servers and upstreams from a parsed config. It
+// is a pure function of the tree: no filesystem access, no stack detection.
+// Servers inside stream/mail and "server" lines inside upstream blocks are
+// not websites and are ignored.
+func Extract(dirs []*Directive) (Config, []Warning) {
+	e := &extractor{cfg: Config{Servers: []Server{}, Upstreams: map[string]Upstream{}}}
+
+	var https []*Directive
+	for _, d := range dirs {
+		if d.Name == "http" && d.IsBlock() {
+			https = append(https, d)
+		}
+	}
+	// Upstreams first: a server may reference one defined later or in another file.
+	for _, h := range https {
+		for _, d := range h.Block {
+			if d.Name == "upstream" && d.IsBlock() {
+				e.upstream(d)
+			}
+		}
+	}
+	for _, h := range https {
+		for _, d := range h.Block {
+			if d.Name == "server" && d.IsBlock() {
+				e.cfg.Servers = append(e.cfg.Servers, e.server(d))
+			}
+		}
+	}
+	return e.cfg, e.warnings
+}
+
+type extractor struct {
+	cfg      Config
+	warnings []Warning
+}
+
+func (e *extractor) warn(d *Directive, format string, args ...any) {
+	e.warnings = append(e.warnings, Warning{File: d.File, Line: d.Line, Msg: fmt.Sprintf(format, args...)})
+}
+
+func (e *extractor) upstream(d *Directive) {
+	if len(d.Args) != 1 {
+		e.warn(d, "upstream: expected 1 argument, got %d", len(d.Args))
+		return
+	}
+	name := d.Args[0]
+	if prev, ok := e.cfg.Upstreams[name]; ok {
+		e.warn(d, "upstream %q redefined, previous at %s:%d", name, prev.File, prev.Line)
+	}
+	u := Upstream{Name: name, Servers: []string{}, File: d.File, Line: d.Line}
+	for _, c := range d.Block {
+		if c.Name == "server" && len(c.Args) > 0 {
+			u.Servers = append(u.Servers, c.Args[0]) // drop weight=, backup, max_fails= ...
+		}
+	}
+	e.cfg.Upstreams[name] = u
+}
+
+func (e *extractor) server(d *Directive) Server {
+	s := Server{
+		Names:    []string{},
+		Listens:  []Listen{},
+		Paths:    []Path{},
+		Backends: []Backend{},
+		File:     d.File,
+		Line:     d.Line,
+	}
+	e.walk(&s, d.Block, "", true)
+	if len(s.Listens) == 0 {
+		s.Listens = append(s.Listens, Listen{Addr: "*:80", Port: 80}) // nginx default
+	}
+	return s
+}
+
+// walk visits a server body. top is true only for the server's own directives;
+// nested blocks (location, if, limit_except) contribute paths and backends only.
+func (e *extractor) walk(s *Server, dirs []*Directive, loc string, top bool) {
+	for _, d := range dirs {
+		switch d.Name {
+		case "server_name":
+			if top {
+				if len(d.Args) == 0 {
+					e.warn(d, "server_name: missing argument")
+				}
+				s.Names = append(s.Names, d.Args...)
+			}
+		case "listen":
+			if top {
+				if len(d.Args) == 0 {
+					e.warn(d, "listen: missing argument")
+					continue
+				}
+				s.Listens = append(s.Listens, parseListen(d.Args))
+			}
+		case "return":
+			if top && s.Redirect == "" {
+				s.Redirect = redirectTarget(d.Args)
+			}
+		case "root", "alias":
+			e.path(s, d, loc)
+		case "fastcgi_pass", "proxy_pass", "uwsgi_pass":
+			e.backend(s, d, loc)
+		case "location":
+			if d.IsBlock() {
+				e.walk(s, d.Block, strings.Join(d.Args, " "), false)
+			}
+		default:
+			if d.IsBlock() { // if, limit_except
+				e.walk(s, d.Block, loc, false)
+			}
+		}
+	}
+}
+
+func (e *extractor) path(s *Server, d *Directive, loc string) {
+	if len(d.Args) != 1 {
+		e.warn(d, "%s: missing argument", d.Name)
+		return
+	}
+	p := d.Args[0]
+	if strings.Contains(p, "$") {
+		e.warn(d, "%s uses a variable (%s), skipped", d.Name, p)
+		return
+	}
+	s.Paths = append(s.Paths, Path{Kind: d.Name, Path: p, Location: loc})
+}
+
+func (e *extractor) backend(s *Server, d *Directive, loc string) {
+	if len(d.Args) == 0 {
+		e.warn(d, "%s: missing argument", d.Name)
+		return
+	}
+	target := d.Args[0]
+	if strings.Contains(target, "$") {
+		e.warn(d, "%s uses a variable (%s), skipped", d.Name, target)
+		return
+	}
+
+	kind := backendKinds[d.Name]
+	addr, defaultPort := target, ""
+	switch kind {
+	case "proxy":
+		var ok bool
+		addr, defaultPort, ok = proxyAddr(target)
+		if !ok {
+			e.warn(d, "proxy_pass: unsupported target %q, skipped", target)
+			return
+		}
+	case "uwsgi":
+		addr, defaultPort = strings.TrimPrefix(strings.TrimPrefix(target, "suwsgi://"), "uwsgi://"), ""
+	}
+
+	b := Backend{Kind: kind, Target: target, Location: loc}
+	switch {
+	case strings.HasPrefix(addr, "unix:"):
+		b.Addrs = []string{addr}
+	case e.cfg.Upstreams[addr].Name != "":
+		b.Upstream = addr
+		b.Addrs = slices.Clone(e.cfg.Upstreams[addr].Servers)
+	case hasPort(addr):
+		b.Addrs = []string{addr}
+	default:
+		// No port and not an upstream: a DNS name or IP literal.
+		if defaultPort == "" {
+			e.warn(d, "%s: no port in %q and no upstream with that name", d.Name, target)
+			b.Addrs = []string{addr}
+			break
+		}
+		if looksLikeUpstreamName(addr) {
+			e.warn(d, "%s to host %q (not an upstream), treated as DNS name", d.Name, addr)
+		}
+		b.Addrs = []string{net.JoinHostPort(strings.Trim(addr, "[]"), defaultPort)}
+	}
+	s.Backends = append(s.Backends, b)
+}
+
+// proxyAddr extracts the address from a proxy_pass URL:
+//
+//	http://127.0.0.1:3001         → 127.0.0.1:3001
+//	https://api.example.com/v1/   → api.example.com (default port 443)
+//	http://unix:/run/g.sock:/api/ → unix:/run/g.sock
+func proxyAddr(target string) (addr, defaultPort string, ok bool) {
+	var rest string
+	switch {
+	case strings.HasPrefix(target, "http://"):
+		rest, defaultPort = target[len("http://"):], "80"
+	case strings.HasPrefix(target, "https://"):
+		rest, defaultPort = target[len("https://"):], "443"
+	default:
+		return "", "", false
+	}
+	if sock, ok := strings.CutPrefix(rest, "unix:"); ok {
+		// The socket path ends at the next ':' (the URI follows it).
+		if i := strings.IndexByte(sock, ':'); i >= 0 {
+			sock = sock[:i]
+		}
+		if sock == "" {
+			return "", "", false
+		}
+		return "unix:" + sock, "", true
+	}
+	if i := strings.IndexAny(rest, "/?"); i >= 0 {
+		rest = rest[:i]
+	}
+	if rest == "" {
+		return "", "", false
+	}
+	return rest, defaultPort, true
+}
+
+func hasPort(addr string) bool {
+	_, port, err := net.SplitHostPort(addr)
+	return err == nil && port != ""
+}
+
+// looksLikeUpstreamName: a dotless, non-IP, non-localhost host is far more
+// likely a mistyped or missing upstream than a real DNS name.
+func looksLikeUpstreamName(host string) bool {
+	if host == "localhost" || strings.Contains(host, ".") {
+		return false
+	}
+	_, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err != nil
+}
+
+func parseListen(args []string) Listen {
+	var l Listen
+	addr := args[0]
+	switch {
+	case strings.HasPrefix(addr, "unix:"):
+		l.Addr = addr
+	case isDigits(addr):
+		l.Addr = "*:" + addr
+		l.Port, _ = strconv.Atoi(addr)
+	default:
+		if _, port, err := net.SplitHostPort(addr); err == nil {
+			l.Addr = addr
+			l.Port, _ = strconv.Atoi(port)
+		} else { // address without port: "127.0.0.1", "[::1]", "localhost"
+			l.Addr = addr + ":80"
+			l.Port = 80
+		}
+	}
+	for _, a := range args[1:] {
+		switch a {
+		case "ssl":
+			l.SSL = true
+		case "default_server", "default":
+			l.Default = true
+		}
+	}
+	return l
+}
+
+// redirectTarget returns the URL of a redirecting return directive, or "".
+//
+//	return 301 https://example.com$request_uri;  → https://example.com$request_uri
+//	return https://example.com;                  → https://example.com (implicit 302)
+//	return 404;                                  → ""
+func redirectTarget(args []string) string {
+	switch len(args) {
+	case 1:
+		if isURL(args[0]) {
+			return args[0]
+		}
+	case 2:
+		switch args[0] {
+		case "301", "302", "303", "307", "308":
+			return args[1]
+		}
+	}
+	return ""
+}
+
+func isURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "$scheme")
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}

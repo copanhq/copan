@@ -1,0 +1,16 @@
+# /etc/copan/agent.yaml — owner root:copan, mode 0640
+#
+# Sites are auto-discovered from nginx. List a site here only to override
+# discovery or to add one it cannot find (e.g. Next.js behind proxy_pass).
+# Empty fields keep the discovered value.
+
+server_url: https://monitor.company.tm
+token_file: /etc/copan/token
+
+sites:
+  - domain: shop.company.tm
+    path: /var/www/shop-front
+    stack: nextjs
+    health_url: http://127.0.0.1:3000/api/_health
+    runtime:
+      node: "20.11"

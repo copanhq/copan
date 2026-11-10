@@ -1,0 +1,72 @@
+{
+  "sites": [
+    {
+      "domains": [
+        "api.example.com"
+      ],
+      "path": "",
+      "stack": "unknown",
+      "backends": [
+        {
+          "kind": "proxy",
+          "addr": "127.0.0.1:8001"
+        },
+        {
+          "kind": "proxy",
+          "addr": "127.0.0.1:8002"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/api.example.com.conf"
+      ],
+      "warnings": [
+        "no laravel/django/nextjs markers within 3 levels above alias /var/www/api/static/",
+        "application path unknown: add a sites[] entry with domain and path to agent.yaml"
+      ]
+    },
+    {
+      "domains": [
+        "docs.example.com"
+      ],
+      "path": "/home/docs/app",
+      "stack": "django",
+      "runtime": {
+        "python": "3.11.2"
+      },
+      "backends": [
+        {
+          "kind": "uwsgi",
+          "addr": "unix:/run/uwsgi/app/docs/socket"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/docs.example.com.conf"
+      ],
+      "warnings": []
+    },
+    {
+      "domains": [
+        "portal.example.com"
+      ],
+      "path": "/srv/portal",
+      "stack": "django",
+      "runtime": {
+        "python": "3.12.8"
+      },
+      "backends": [
+        {
+          "kind": "proxy",
+          "addr": "unix:/run/gunicorn/portal.sock"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/portal.example.com.conf"
+      ],
+      "warnings": []
+    }
+  ],
+  "warnings": []
+}

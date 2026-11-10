@@ -1,0 +1,219 @@
+{
+  "config": {
+    "servers": [
+      {
+        "names": [
+          "blog.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          }
+        ],
+        "paths": [],
+        "backends": [
+          {
+            "kind": "fastcgi",
+            "target": "unix:/run/php/php8.3-fpm.sock",
+            "addrs": [
+              "unix:/run/php/php8.3-fpm.sock"
+            ],
+            "location": "~ \\.php$"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/blog.example.com.conf",
+        "line": 1
+      },
+      {
+        "names": [
+          "crm.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          },
+          {
+            "addr": "[::]:80",
+            "port": 80
+          }
+        ],
+        "paths": [],
+        "backends": [],
+        "redirect": "https://crm.example.com$request_uri",
+        "file": "/etc/nginx/sites-enabled/crm.example.com.conf",
+        "line": 1
+      },
+      {
+        "names": [
+          "crm.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/crm/current/public",
+            "location": ""
+          }
+        ],
+        "backends": [
+          {
+            "kind": "fastcgi",
+            "target": "php74_crm",
+            "upstream": "php74_crm",
+            "addrs": [
+              "unix:/run/php/php7.4-fpm-crm.sock"
+            ],
+            "location": "~ \\.php$"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/crm.example.com.conf",
+        "line": 8
+      },
+      {
+        "names": [
+          "_"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80,
+            "default": true
+          },
+          {
+            "addr": "[::]:80",
+            "port": 80,
+            "default": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/html",
+            "location": ""
+          }
+        ],
+        "backends": [],
+        "file": "/etc/nginx/sites-enabled/default",
+        "line": 9
+      },
+      {
+        "names": [
+          "legacy.example.com",
+          "legacy.internal"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/home/legacy/www/public",
+            "location": ""
+          }
+        ],
+        "backends": [
+          {
+            "kind": "fastcgi",
+            "target": "127.0.0.1:9000",
+            "addrs": [
+              "127.0.0.1:9000"
+            ],
+            "location": "~ \\.php$"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/legacy.example.com.conf",
+        "line": 2
+      },
+      {
+        "names": [
+          "shop.example.com",
+          "www.shop.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/shop/public",
+            "location": ""
+          }
+        ],
+        "backends": [
+          {
+            "kind": "fastcgi",
+            "target": "unix:/var/run/php/php8.2-fpm.sock",
+            "addrs": [
+              "unix:/var/run/php/php8.2-fpm.sock"
+            ],
+            "location": "~ \\.php$"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/shop.example.com.conf",
+        "line": 1
+      },
+      {
+        "names": [
+          "shop.example.com",
+          "www.shop.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          },
+          {
+            "addr": "[::]:80",
+            "port": 80
+          }
+        ],
+        "paths": [],
+        "backends": [],
+        "file": "/etc/nginx/sites-enabled/shop.example.com.conf",
+        "line": 41
+      }
+    ],
+    "upstreams": {
+      "php74_crm": {
+        "name": "php74_crm",
+        "servers": [
+          "unix:/run/php/php7.4-fpm-crm.sock"
+        ],
+        "file": "/etc/nginx/conf.d/php-upstreams.conf",
+        "line": 2
+      }
+    }
+  },
+  "warnings": [
+    {
+      "file": "/etc/nginx/sites-enabled/blog.example.com.conf",
+      "line": 6,
+      "msg": "root uses a variable ($app_root/public), skipped"
+    }
+  ]
+}

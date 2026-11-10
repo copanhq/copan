@@ -1,0 +1,171 @@
+{
+  "config": {
+    "servers": [
+      {
+        "names": [
+          "api.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "alias",
+            "path": "/var/www/api/static/",
+            "location": "/static/"
+          }
+        ],
+        "backends": [
+          {
+            "kind": "proxy",
+            "target": "http://api_backend",
+            "upstream": "api_backend",
+            "addrs": [
+              "127.0.0.1:8001",
+              "127.0.0.1:8002"
+            ],
+            "location": "~ ^/v1/exports/[0-9]{4}-[0-9]{2}/"
+          },
+          {
+            "kind": "proxy",
+            "target": "http://api_backend",
+            "upstream": "api_backend",
+            "addrs": [
+              "127.0.0.1:8001",
+              "127.0.0.1:8002"
+            ],
+            "location": "/"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/api.example.com.conf",
+        "line": 1
+      },
+      {
+        "names": [
+          "docs.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          }
+        ],
+        "paths": [
+          {
+            "kind": "alias",
+            "path": "/home/docs/app/static",
+            "location": "/static"
+          }
+        ],
+        "backends": [
+          {
+            "kind": "uwsgi",
+            "target": "unix:/run/uwsgi/app/docs/socket",
+            "addrs": [
+              "unix:/run/uwsgi/app/docs/socket"
+            ],
+            "location": "/"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/docs.example.com.conf",
+        "line": 1
+      },
+      {
+        "names": [
+          "portal.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          },
+          {
+            "addr": "[::]:80",
+            "port": 80
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/letsencrypt",
+            "location": "/.well-known/acme-challenge/"
+          }
+        ],
+        "backends": [],
+        "file": "/etc/nginx/sites-enabled/portal.example.com.conf",
+        "line": 5
+      },
+      {
+        "names": [
+          "portal.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "alias",
+            "path": "/srv/portal/staticfiles/",
+            "location": "/static/"
+          },
+          {
+            "kind": "alias",
+            "path": "/srv/portal/media/",
+            "location": "/media/"
+          }
+        ],
+        "backends": [
+          {
+            "kind": "proxy",
+            "target": "http://portal_app",
+            "upstream": "portal_app",
+            "addrs": [
+              "unix:/run/gunicorn/portal.sock"
+            ],
+            "location": "/"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/portal.example.com.conf",
+        "line": 20
+      }
+    ],
+    "upstreams": {
+      "api_backend": {
+        "name": "api_backend",
+        "servers": [
+          "127.0.0.1:8001",
+          "127.0.0.1:8002"
+        ],
+        "file": "/etc/nginx/conf.d/upstreams.conf",
+        "line": 1
+      },
+      "portal_app": {
+        "name": "portal_app",
+        "servers": [
+          "unix:/run/gunicorn/portal.sock"
+        ],
+        "file": "/etc/nginx/sites-enabled/portal.example.com.conf",
+        "line": 1
+      }
+    }
+  },
+  "warnings": null
+}

@@ -1,0 +1,94 @@
+{
+  "sites": [
+    {
+      "domains": [
+        "blog.example.com"
+      ],
+      "path": "",
+      "stack": "unknown",
+      "runtime": {
+        "php": "8.3"
+      },
+      "backends": [
+        {
+          "kind": "fastcgi",
+          "addr": "unix:/run/php/php8.3-fpm.sock"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/blog.example.com.conf"
+      ],
+      "warnings": [
+        "application path unknown: add a sites[] entry with domain and path to agent.yaml"
+      ]
+    },
+    {
+      "domains": [
+        "crm.example.com"
+      ],
+      "path": "/var/www/crm/current",
+      "stack": "laravel",
+      "runtime": {
+        "php": "7.4"
+      },
+      "backends": [
+        {
+          "kind": "fastcgi",
+          "addr": "unix:/run/php/php7.4-fpm-crm.sock"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/crm.example.com.conf"
+      ],
+      "warnings": []
+    },
+    {
+      "domains": [
+        "legacy.example.com",
+        "legacy.internal"
+      ],
+      "path": "/home/legacy/www",
+      "stack": "laravel",
+      "backends": [
+        {
+          "kind": "fastcgi",
+          "addr": "127.0.0.1:9000"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/legacy.example.com.conf"
+      ],
+      "warnings": [
+        "PHP version unknown: php-fpm at 127.0.0.1:9000 does not name it; set runtime.php in agent.yaml"
+      ]
+    },
+    {
+      "domains": [
+        "shop.example.com",
+        "www.shop.example.com"
+      ],
+      "path": "/var/www/shop",
+      "stack": "laravel",
+      "runtime": {
+        "php": "8.2"
+      },
+      "backends": [
+        {
+          "kind": "fastcgi",
+          "addr": "unix:/var/run/php/php8.2-fpm.sock"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/shop.example.com.conf"
+      ],
+      "warnings": []
+    }
+  ],
+  "warnings": [
+    "/etc/nginx/sites-enabled/blog.example.com.conf:6: root uses a variable ($app_root/public), skipped"
+  ]
+}

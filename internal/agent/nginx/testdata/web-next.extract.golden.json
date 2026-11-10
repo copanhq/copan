@@ -1,0 +1,158 @@
+{
+  "config": {
+    "servers": [
+      {
+        "names": [
+          "_"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80,
+            "default": true
+          },
+          {
+            "addr": "[::]:80",
+            "port": 80,
+            "default": true
+          }
+        ],
+        "paths": [],
+        "backends": [],
+        "redirect": "https://$host$request_uri",
+        "file": "/etc/nginx/sites-enabled/00-redirect-https",
+        "line": 2
+      },
+      {
+        "names": [
+          "app.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "alias",
+            "path": "/var/www/app-front/.next/static/",
+            "location": "/_next/static/"
+          }
+        ],
+        "backends": [
+          {
+            "kind": "proxy",
+            "target": "http://app_front",
+            "upstream": "app_front",
+            "addrs": [
+              "127.0.0.1:3000"
+            ],
+            "location": "/"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/app.example.com",
+        "line": 6
+      },
+      {
+        "names": [
+          "www.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [],
+        "backends": [],
+        "redirect": "https://example.com$request_uri",
+        "file": "/etc/nginx/sites-enabled/example.com",
+        "line": 1
+      },
+      {
+        "names": [
+          "example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true,
+            "default": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true,
+            "default": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/marketing/out",
+            "location": ""
+          }
+        ],
+        "backends": [],
+        "file": "/etc/nginx/sites-enabled/example.com",
+        "line": 13
+      },
+      {
+        "names": [
+          "landing.example.com",
+          "promo.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [],
+        "backends": [
+          {
+            "kind": "proxy",
+            "target": "http://127.0.0.1:3100",
+            "addrs": [
+              "127.0.0.1:3100"
+            ],
+            "location": "/"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/landing.example.com",
+        "line": 1
+      }
+    ],
+    "upstreams": {
+      "app_front": {
+        "name": "app_front",
+        "servers": [
+          "127.0.0.1:3000"
+        ],
+        "file": "/etc/nginx/sites-enabled/app.example.com",
+        "line": 1
+      }
+    }
+  },
+  "warnings": null
+}

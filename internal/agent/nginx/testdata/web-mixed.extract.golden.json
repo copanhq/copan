@@ -1,0 +1,163 @@
+{
+  "config": {
+    "servers": [
+      {
+        "names": [
+          "localhost"
+        ],
+        "listens": [
+          {
+            "addr": "127.0.0.1:8080",
+            "port": 8080
+          }
+        ],
+        "paths": [],
+        "backends": [],
+        "file": "/etc/nginx/conf.d/status.conf",
+        "line": 1
+      },
+      {
+        "names": [
+          "market.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          },
+          {
+            "addr": "[::]:80",
+            "port": 80
+          }
+        ],
+        "paths": [],
+        "backends": [],
+        "redirect": "https://$host$request_uri",
+        "file": "/etc/nginx/sites-enabled/market.example.com.conf",
+        "line": 1
+      },
+      {
+        "names": [
+          "market.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/market-backend/public",
+            "location": ""
+          }
+        ],
+        "backends": [
+          {
+            "kind": "fastcgi",
+            "target": "unix:/var/run/php/php8.4-fpm.sock",
+            "addrs": [
+              "unix:/var/run/php/php8.4-fpm.sock"
+            ],
+            "location": "~ \\.php$"
+          },
+          {
+            "kind": "fastcgi",
+            "target": "unix:/var/run/php/php8.4-fpm.sock",
+            "addrs": [
+              "unix:/var/run/php/php8.4-fpm.sock"
+            ],
+            "location": "~ ^/index\\.php(/|$)"
+          },
+          {
+            "kind": "proxy",
+            "target": "http://127.0.0.1:3001",
+            "addrs": [
+              "127.0.0.1:3001"
+            ],
+            "location": "/"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/market.example.com.conf",
+        "line": 10
+      },
+      {
+        "names": [
+          "oldapi.example.com"
+        ],
+        "listens": [
+          {
+            "addr": "*:80",
+            "port": 80
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/oldapi/public",
+            "location": ""
+          }
+        ],
+        "backends": [
+          {
+            "kind": "fastcgi",
+            "target": "unix:/run/php/php8.1-fpm.sock",
+            "addrs": [
+              "unix:/run/php/php8.1-fpm.sock"
+            ],
+            "location": "~ \\.php$"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/oldapi.example.com.conf",
+        "line": 2
+      },
+      {
+        "names": [
+          "tenants.example.com",
+          "*.tenants.example.com",
+          "~^(?\u003ctenant\u003e[a-z0-9-]{3,32})\\.saas\\.example\\.com$"
+        ],
+        "listens": [
+          {
+            "addr": "*:443",
+            "port": 443,
+            "ssl": true
+          },
+          {
+            "addr": "[::]:443",
+            "port": 443,
+            "ssl": true
+          }
+        ],
+        "paths": [
+          {
+            "kind": "root",
+            "path": "/var/www/saas/current/public",
+            "location": ""
+          }
+        ],
+        "backends": [
+          {
+            "kind": "fastcgi",
+            "target": "unix:/run/php/php8.3-fpm.sock",
+            "addrs": [
+              "unix:/run/php/php8.3-fpm.sock"
+            ],
+            "location": "~ \\.php$"
+          }
+        ],
+        "file": "/etc/nginx/sites-enabled/tenants.example.com.conf",
+        "line": 1
+      }
+    ],
+    "upstreams": {}
+  },
+  "warnings": null
+}

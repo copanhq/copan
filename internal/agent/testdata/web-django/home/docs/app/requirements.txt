@@ -1,0 +1,8 @@
+# docs site
+Django==4.2.25
+Markdown==3.9
+uWSGI==2.0.30
+bleach[css]==6.2.0 \
+    --hash=sha256:117d9c6097a7c3d22fd578fcd8d35ff1e125df6736f554da4e432fdd63f31e5e
+-e git+https://github.com/example/docs-theme.git#egg=docs-theme
+whitenoise>=6.0

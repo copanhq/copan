@@ -1,0 +1,164 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "345b50092062f0ee8bad334bac82c570a6b7795f",
+    "packages": [
+        {
+            "name": "laravel/framework",
+            "version": "v12.0.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/framework.git",
+                "reference": "bbc746011c23902d4d07ac979302b18aaed59315"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/laravel/framework/zipball/bbc746011c23902d4d07ac979302b18aaed59315",
+                "reference": "bbc746011c23902d4d07ac979302b18aaed59315",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.2"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Laravel\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "laravel/framework (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        }
+    ],
+    "packages-dev": [
+        {
+            "name": "phpunit/phpunit",
+            "version": "11.4.3",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/phpunit/phpunit.git",
+                "reference": "cdadeab1e7f939a9afc55ec8c336d7e5141a2442"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/phpunit/phpunit/zipball/cdadeab1e7f939a9afc55ec8c336d7e5141a2442",
+                "reference": "cdadeab1e7f939a9afc55ec8c336d7e5141a2442",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Phpunit\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "phpunit/phpunit (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "mockery/mockery",
+            "version": "1.6.12",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/mockery/mockery.git",
+                "reference": "6929a94bb310926707d035382f4343c6ae8d4b07"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/mockery/mockery/zipball/6929a94bb310926707d035382f4343c6ae8d4b07",
+                "reference": "6929a94bb310926707d035382f4343c6ae8d4b07",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Mockery\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "mockery/mockery (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "fakerphp/faker",
+            "version": "v1.24.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/fakerphp/faker.git",
+                "reference": "de311c66eb459fb1c8ef78023b4183dbb321708b"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/fakerphp/faker/zipball/de311c66eb459fb1c8ef78023b4183dbb321708b",
+                "reference": "de311c66eb459fb1c8ef78023b4183dbb321708b",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Fakerphp\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "fakerphp/faker (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "laravel/pint",
+            "version": "v1.18.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/pint.git",
+                "reference": "4671dd8b0a773c3a01684af8eab959a826fa2807"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/laravel/pint/zipball/4671dd8b0a773c3a01684af8eab959a826fa2807",
+                "reference": "4671dd8b0a773c3a01684af8eab959a826fa2807",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Laravel\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "laravel/pint (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        }
+    ],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": true,
+    "prefer-lowest": false,
+    "platform": {
+        "php": "^8.3"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.6.0"
+}

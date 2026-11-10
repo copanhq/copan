@@ -1,0 +1,92 @@
+{
+  "sites": [
+    {
+      "domains": [
+        "market.example.com"
+      ],
+      "path": "",
+      "stack": "unknown",
+      "backends": [
+        {
+          "kind": "proxy",
+          "addr": "127.0.0.1:3001"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/market.example.com.conf"
+      ],
+      "warnings": [
+        "application path unknown: add a sites[] entry with domain and path to agent.yaml"
+      ]
+    },
+    {
+      "domains": [
+        "market.example.com"
+      ],
+      "path": "/var/www/market-backend",
+      "stack": "laravel",
+      "runtime": {
+        "php": "8.4"
+      },
+      "backends": [
+        {
+          "kind": "fastcgi",
+          "addr": "unix:/var/run/php/php8.4-fpm.sock"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/market.example.com.conf"
+      ],
+      "warnings": []
+    },
+    {
+      "domains": [
+        "oldapi.example.com"
+      ],
+      "path": "/var/www/oldapi",
+      "stack": "laravel",
+      "runtime": {
+        "php": "8.1"
+      },
+      "backends": [
+        {
+          "kind": "fastcgi",
+          "addr": "unix:/run/php/php8.1-fpm.sock"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/oldapi.example.com.conf"
+      ],
+      "warnings": []
+    },
+    {
+      "domains": [
+        "tenants.example.com"
+      ],
+      "patterns": [
+        "*.tenants.example.com",
+        "~^(?\u003ctenant\u003e[a-z0-9-]{3,32})\\.saas\\.example\\.com$"
+      ],
+      "path": "/var/www/saas/current",
+      "stack": "laravel",
+      "runtime": {
+        "php": "8.3"
+      },
+      "backends": [
+        {
+          "kind": "fastcgi",
+          "addr": "unix:/run/php/php8.3-fpm.sock"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/tenants.example.com.conf"
+      ],
+      "warnings": []
+    }
+  ],
+  "warnings": []
+}

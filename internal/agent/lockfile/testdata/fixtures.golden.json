@@ -1,0 +1,933 @@
+{
+  "web-django:/home/docs/app": {
+    "files": [
+      "/home/docs/app/requirements.txt"
+    ],
+    "hash": "sha256:40bf05e7aa07a0b9465c72e8a06f2cf3b2ce25ef056235ed4195ddf324df84be",
+    "packages": [
+      {
+        "ecosystem": "pypi",
+        "name": "bleach",
+        "version": "6.2.0",
+        "purl": "pkg:pypi/bleach@6.2.0",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "django",
+        "version": "4.2.25",
+        "purl": "pkg:pypi/django@4.2.25",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "markdown",
+        "version": "3.9",
+        "purl": "pkg:pypi/markdown@3.9",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "uwsgi",
+        "version": "2.0.30",
+        "purl": "pkg:pypi/uwsgi@2.0.30",
+        "direct": true
+      }
+    ],
+    "warnings": [
+      "requirements.txt: line 7: editable/VCS/URL requirement skipped: -e git+https://github.com/example/docs-theme.git#egg=docs-theme",
+      "requirements.txt: line 8: not pinned with ==, skipped: whitenoise\u003e=6.0"
+    ]
+  },
+  "web-django:/opt/api/app": {
+    "files": [
+      "/opt/api/app/requirements.txt"
+    ],
+    "hash": "sha256:4f6a43465681a29cef1f8797d1872a1d699949f51f6529bba6207d7ff969b5db",
+    "packages": [
+      {
+        "ecosystem": "pypi",
+        "name": "asgiref",
+        "version": "3.8.1",
+        "purl": "pkg:pypi/asgiref@3.8.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "django",
+        "version": "5.1.13",
+        "purl": "pkg:pypi/django@5.1.13",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "djangorestframework",
+        "version": "3.15.2",
+        "purl": "pkg:pypi/djangorestframework@3.15.2",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "gunicorn",
+        "version": "22.0.0",
+        "purl": "pkg:pypi/gunicorn@22.0.0",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "packaging",
+        "version": "24.2",
+        "purl": "pkg:pypi/packaging@24.2",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "psycopg2-binary",
+        "version": "2.9.10",
+        "purl": "pkg:pypi/psycopg2-binary@2.9.10",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "sqlparse",
+        "version": "0.5.3",
+        "purl": "pkg:pypi/sqlparse@0.5.3",
+        "direct": true
+      }
+    ],
+    "warnings": []
+  },
+  "web-django:/srv/portal": {
+    "files": [
+      "/srv/portal/requirements.txt"
+    ],
+    "hash": "sha256:846715c67fdc488c726f28dfc737b82d448314b8efc66428537223a91bceb0e6",
+    "packages": [
+      {
+        "ecosystem": "pypi",
+        "name": "asgiref",
+        "version": "3.10.0",
+        "purl": "pkg:pypi/asgiref@3.10.0"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "django",
+        "version": "5.2.7",
+        "purl": "pkg:pypi/django@5.2.7",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "djangorestframework",
+        "version": "3.16.1",
+        "purl": "pkg:pypi/djangorestframework@3.16.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "gunicorn",
+        "version": "23.0.0",
+        "purl": "pkg:pypi/gunicorn@23.0.0",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "packaging",
+        "version": "25.0",
+        "purl": "pkg:pypi/packaging@25.0"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "psycopg",
+        "version": "3.2.10",
+        "purl": "pkg:pypi/psycopg@3.2.10",
+        "direct": true
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "psycopg-binary",
+        "version": "3.2.10",
+        "purl": "pkg:pypi/psycopg-binary@3.2.10"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "sqlparse",
+        "version": "0.5.3",
+        "purl": "pkg:pypi/sqlparse@0.5.3"
+      },
+      {
+        "ecosystem": "pypi",
+        "name": "typing-extensions",
+        "version": "4.15.0",
+        "purl": "pkg:pypi/typing-extensions@4.15.0"
+      }
+    ],
+    "warnings": []
+  },
+  "web-laravel:/home/legacy/www": {
+    "files": [
+      "/home/legacy/www/composer.lock"
+    ],
+    "hash": "sha256:7a42b5f8ccecd4d807ba4de288648ef1d40b178f2f135bce8e8dcb1dfc9110db",
+    "packages": [
+      {
+        "ecosystem": "composer",
+        "name": "laravel/framework",
+        "version": "6.20.44",
+        "purl": "pkg:composer/laravel/framework@6.20.44",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "swiftmailer/swiftmailer",
+        "version": "6.3.0",
+        "purl": "pkg:composer/swiftmailer/swiftmailer@6.3.0"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "symfony/http-kernel",
+        "version": "4.4.50",
+        "purl": "pkg:composer/symfony/http-kernel@4.4.50"
+      }
+    ],
+    "warnings": []
+  },
+  "web-laravel:/var/www/blog": {
+    "files": [
+      "/var/www/blog/composer.lock"
+    ],
+    "hash": "sha256:048f1b94882f8c4f2f4ba34bfe65c61032f65e971c3aeeea556fe4a42cf44dc9",
+    "packages": [
+      {
+        "ecosystem": "composer",
+        "name": "fakerphp/faker",
+        "version": "1.24.0",
+        "purl": "pkg:composer/fakerphp/faker@1.24.0",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/framework",
+        "version": "12.0.1",
+        "purl": "pkg:composer/laravel/framework@12.0.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/pint",
+        "version": "1.18.1",
+        "purl": "pkg:composer/laravel/pint@1.18.1",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "mockery/mockery",
+        "version": "1.6.12",
+        "purl": "pkg:composer/mockery/mockery@1.6.12",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "phpunit/phpunit",
+        "version": "11.4.3",
+        "purl": "pkg:composer/phpunit/phpunit@11.4.3",
+        "direct": true,
+        "dev": true
+      }
+    ],
+    "warnings": []
+  },
+  "web-laravel:/var/www/crm/releases/20261101120000": {
+    "files": [
+      "/var/www/crm/releases/20261101120000/composer.lock"
+    ],
+    "hash": "sha256:3b01c25a4daa322a47349adb18f6aab3465c2ddbb7fd11e0d1408a05be571568",
+    "packages": [
+      {
+        "ecosystem": "composer",
+        "name": "example/internal-sdk",
+        "version": "dev-main",
+        "purl": "pkg:composer/example/internal-sdk@dev-main",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "guzzlehttp/guzzle",
+        "version": "7.5.0",
+        "purl": "pkg:composer/guzzlehttp/guzzle@7.5.0",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/framework",
+        "version": "8.83.27",
+        "purl": "pkg:composer/laravel/framework@8.83.27",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "league/commonmark",
+        "version": "2.3.9",
+        "purl": "pkg:composer/league/commonmark@2.3.9"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "nesbot/carbon",
+        "version": "2.66.0",
+        "purl": "pkg:composer/nesbot/carbon@2.66.0"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "phpunit/phpunit",
+        "version": "9.6.3",
+        "purl": "pkg:composer/phpunit/phpunit@9.6.3",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "symfony/http-foundation",
+        "version": "5.4.20",
+        "purl": "pkg:composer/symfony/http-foundation@5.4.20"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "symfony/http-kernel",
+        "version": "5.4.20",
+        "purl": "pkg:composer/symfony/http-kernel@5.4.20"
+      }
+    ],
+    "warnings": []
+  },
+  "web-laravel:/var/www/shop": {
+    "files": [
+      "/var/www/shop/composer.lock",
+      "/var/www/shop/package-lock.json"
+    ],
+    "hash": "sha256:70b0ff40d26cf3d06c9f12f42811c5577ffc66e18202af628f309e3d2ee39e6b",
+    "packages": [
+      {
+        "ecosystem": "composer",
+        "name": "fakerphp/faker",
+        "version": "1.24.0",
+        "purl": "pkg:composer/fakerphp/faker@1.24.0",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "guzzlehttp/guzzle",
+        "version": "7.9.2",
+        "purl": "pkg:composer/guzzlehttp/guzzle@7.9.2"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/framework",
+        "version": "11.31.0",
+        "purl": "pkg:composer/laravel/framework@11.31.0",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/pint",
+        "version": "1.18.1",
+        "purl": "pkg:composer/laravel/pint@1.18.1",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/sanctum",
+        "version": "4.0.3",
+        "purl": "pkg:composer/laravel/sanctum@4.0.3",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/tinker",
+        "version": "2.10.0",
+        "purl": "pkg:composer/laravel/tinker@2.10.0",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "league/flysystem",
+        "version": "3.29.1",
+        "purl": "pkg:composer/league/flysystem@3.29.1"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "mockery/mockery",
+        "version": "1.6.12",
+        "purl": "pkg:composer/mockery/mockery@1.6.12",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "monolog/monolog",
+        "version": "3.8.0",
+        "purl": "pkg:composer/monolog/monolog@3.8.0"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "nesbot/carbon",
+        "version": "3.8.2",
+        "purl": "pkg:composer/nesbot/carbon@3.8.2"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "phpunit/phpunit",
+        "version": "11.4.3",
+        "purl": "pkg:composer/phpunit/phpunit@11.4.3",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "symfony/http-foundation",
+        "version": "7.1.8",
+        "purl": "pkg:composer/symfony/http-foundation@7.1.8"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "symfony/http-kernel",
+        "version": "7.1.8",
+        "purl": "pkg:composer/symfony/http-kernel@7.1.8"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@esbuild/linux-x64",
+        "version": "0.21.5",
+        "purl": "pkg:npm/%40esbuild/linux-x64@0.21.5",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "axios",
+        "version": "1.7.7",
+        "purl": "pkg:npm/axios@1.7.7",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "esbuild",
+        "version": "0.21.5",
+        "purl": "pkg:npm/esbuild@0.21.5",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "esbuild",
+        "version": "0.24.0",
+        "purl": "pkg:npm/esbuild@0.24.0",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "follow-redirects",
+        "version": "1.15.9",
+        "purl": "pkg:npm/follow-redirects@1.15.9",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "laravel-vite-plugin",
+        "version": "1.0.6",
+        "purl": "pkg:npm/laravel-vite-plugin@1.0.6",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "vite",
+        "version": "5.4.11",
+        "purl": "pkg:npm/vite@5.4.11",
+        "direct": true,
+        "dev": true
+      }
+    ],
+    "warnings": []
+  },
+  "web-mixed:/var/www/market-backend": {
+    "files": [
+      "/var/www/market-backend/composer.lock"
+    ],
+    "hash": "sha256:826562025370f0cb0e9b1cab2e7e74aac05e709ee1bad3cd82777d2b138e4637",
+    "packages": [
+      {
+        "ecosystem": "composer",
+        "name": "fakerphp/faker",
+        "version": "1.24.0",
+        "purl": "pkg:composer/fakerphp/faker@1.24.0",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/framework",
+        "version": "12.36.1",
+        "purl": "pkg:composer/laravel/framework@12.36.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/pint",
+        "version": "1.18.1",
+        "purl": "pkg:composer/laravel/pint@1.18.1",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/sanctum",
+        "version": "4.2.0",
+        "purl": "pkg:composer/laravel/sanctum@4.2.0",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "livewire/livewire",
+        "version": "3.6.4",
+        "purl": "pkg:composer/livewire/livewire@3.6.4",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "mockery/mockery",
+        "version": "1.6.12",
+        "purl": "pkg:composer/mockery/mockery@1.6.12",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "phpunit/phpunit",
+        "version": "11.4.3",
+        "purl": "pkg:composer/phpunit/phpunit@11.4.3",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "symfony/http-kernel",
+        "version": "7.3.5",
+        "purl": "pkg:composer/symfony/http-kernel@7.3.5"
+      }
+    ],
+    "warnings": []
+  },
+  "web-mixed:/var/www/market-frontend": {
+    "files": [
+      "/var/www/market-frontend/package-lock.json"
+    ],
+    "hash": "sha256:ec8d17cfb8a6a5ed1898496565b91f464ce06b2b11feeb0a48309f4ec9f50290",
+    "packages": [
+      {
+        "ecosystem": "npm",
+        "name": "@next/env",
+        "version": "15.5.4",
+        "purl": "pkg:npm/%40next/env@15.5.4"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@next/swc-linux-x64-gnu",
+        "version": "15.5.4",
+        "purl": "pkg:npm/%40next/swc-linux-x64-gnu@15.5.4"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@swc/helpers",
+        "version": "0.5.15",
+        "purl": "pkg:npm/%40swc/helpers@0.5.15"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "nanoid",
+        "version": "3.3.11",
+        "purl": "pkg:npm/nanoid@3.3.11"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "next",
+        "version": "15.5.4",
+        "purl": "pkg:npm/next@15.5.4",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "postcss",
+        "version": "8.4.31",
+        "purl": "pkg:npm/postcss@8.4.31"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "postcss",
+        "version": "8.5.6",
+        "purl": "pkg:npm/postcss@8.5.6",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react",
+        "version": "19.1.1",
+        "purl": "pkg:npm/react@19.1.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react-dom",
+        "version": "19.1.1",
+        "purl": "pkg:npm/react-dom@19.1.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "scheduler",
+        "version": "0.26.0",
+        "purl": "pkg:npm/scheduler@0.26.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "styled-jsx",
+        "version": "5.1.6",
+        "purl": "pkg:npm/styled-jsx@5.1.6"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "tslib",
+        "version": "2.8.1",
+        "purl": "pkg:npm/tslib@2.8.1"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "typescript",
+        "version": "5.9.3",
+        "purl": "pkg:npm/typescript@5.9.3",
+        "direct": true,
+        "dev": true
+      }
+    ],
+    "warnings": []
+  },
+  "web-mixed:/var/www/oldapi": {
+    "files": [
+      "/var/www/oldapi/composer.lock"
+    ],
+    "hash": "sha256:5945c95053ad97ab547451a09ebae830ec3655a569f6ac17c8c23fd0274e85f4",
+    "packages": [
+      {
+        "ecosystem": "composer",
+        "name": "guzzlehttp/guzzle",
+        "version": "7.8.1",
+        "purl": "pkg:composer/guzzlehttp/guzzle@7.8.1"
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/framework",
+        "version": "9.52.16",
+        "purl": "pkg:composer/laravel/framework@9.52.16",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "phpunit/phpunit",
+        "version": "9.6.19",
+        "purl": "pkg:composer/phpunit/phpunit@9.6.19",
+        "direct": true,
+        "dev": true
+      }
+    ],
+    "warnings": []
+  },
+  "web-mixed:/var/www/saas/releases/3": {
+    "files": [
+      "/var/www/saas/releases/3/composer.lock"
+    ],
+    "hash": "sha256:47847ae467c7ec71b16a9ec8108e50b31d8ed65a136d493c8f6f277622281286",
+    "packages": [
+      {
+        "ecosystem": "composer",
+        "name": "fakerphp/faker",
+        "version": "1.24.0",
+        "purl": "pkg:composer/fakerphp/faker@1.24.0",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/framework",
+        "version": "11.9.2",
+        "purl": "pkg:composer/laravel/framework@11.9.2",
+        "direct": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "laravel/pint",
+        "version": "1.18.1",
+        "purl": "pkg:composer/laravel/pint@1.18.1",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "mockery/mockery",
+        "version": "1.6.12",
+        "purl": "pkg:composer/mockery/mockery@1.6.12",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "phpunit/phpunit",
+        "version": "11.4.3",
+        "purl": "pkg:composer/phpunit/phpunit@11.4.3",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "composer",
+        "name": "stancl/tenancy",
+        "version": "3.9.1",
+        "purl": "pkg:composer/stancl/tenancy@3.9.1"
+      }
+    ],
+    "warnings": []
+  },
+  "web-next:/opt/landing": {
+    "files": [
+      "/opt/landing/package-lock.json"
+    ],
+    "hash": "sha256:15086e9e84b5e315b9000a7501e7a3cac5094850dd6f9adddc72e53f06efb97d",
+    "packages": [
+      {
+        "ecosystem": "npm",
+        "name": "eslint",
+        "version": "8.57.1",
+        "purl": "pkg:npm/eslint@8.57.1",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "next",
+        "version": "12.3.4",
+        "purl": "pkg:npm/next@12.3.4",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "postcss",
+        "version": "8.4.14",
+        "purl": "pkg:npm/postcss@8.4.14"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "postcss",
+        "version": "8.4.31",
+        "purl": "pkg:npm/postcss@8.4.31",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react",
+        "version": "17.0.2",
+        "purl": "pkg:npm/react@17.0.2",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react-dom",
+        "version": "17.0.2",
+        "purl": "pkg:npm/react-dom@17.0.2",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "string-width",
+        "version": "4.2.3",
+        "purl": "pkg:npm/string-width@4.2.3",
+        "dev": true
+      }
+    ],
+    "warnings": []
+  },
+  "web-next:/var/www/app-front": {
+    "files": [
+      "/var/www/app-front/package-lock.json"
+    ],
+    "hash": "sha256:bc8eb2f97a111076d5c631f6100b6a39e05eb8ee1d08483a017a2e3569acf96d",
+    "packages": [
+      {
+        "ecosystem": "npm",
+        "name": "@next/env",
+        "version": "15.5.4",
+        "purl": "pkg:npm/%40next/env@15.5.4"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@next/swc-linux-x64-gnu",
+        "version": "15.5.4",
+        "purl": "pkg:npm/%40next/swc-linux-x64-gnu@15.5.4"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@swc/helpers",
+        "version": "0.5.15",
+        "purl": "pkg:npm/%40swc/helpers@0.5.15"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@types/react",
+        "version": "19.2.2",
+        "purl": "pkg:npm/%40types/react@19.2.2",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "eslint",
+        "version": "9.37.0",
+        "purl": "pkg:npm/eslint@9.37.0",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "fsevents",
+        "version": "2.3.3",
+        "purl": "pkg:npm/fsevents@2.3.3",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "nanoid",
+        "version": "3.3.11",
+        "purl": "pkg:npm/nanoid@3.3.11"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "next",
+        "version": "15.5.4",
+        "purl": "pkg:npm/next@15.5.4",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "postcss",
+        "version": "8.4.31",
+        "purl": "pkg:npm/postcss@8.4.31"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "postcss",
+        "version": "8.5.6",
+        "purl": "pkg:npm/postcss@8.5.6",
+        "direct": true,
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react",
+        "version": "19.1.1",
+        "purl": "pkg:npm/react@19.1.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react-dom",
+        "version": "19.1.1",
+        "purl": "pkg:npm/react-dom@19.1.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "scheduler",
+        "version": "0.26.0",
+        "purl": "pkg:npm/scheduler@0.26.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "string-width",
+        "version": "4.2.3",
+        "purl": "pkg:npm/string-width@4.2.3",
+        "dev": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "styled-jsx",
+        "version": "5.1.6",
+        "purl": "pkg:npm/styled-jsx@5.1.6"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "tslib",
+        "version": "2.8.1",
+        "purl": "pkg:npm/tslib@2.8.1"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "typescript",
+        "version": "5.9.3",
+        "purl": "pkg:npm/typescript@5.9.3",
+        "direct": true,
+        "dev": true
+      }
+    ],
+    "warnings": []
+  },
+  "web-next:/var/www/marketing": {
+    "files": [
+      "/var/www/marketing/package-lock.json"
+    ],
+    "hash": "sha256:a86df67847ce32c8cad17066fb995f562e81bc09f32ac856ba0a7d6de0c68b0b",
+    "packages": [
+      {
+        "ecosystem": "npm",
+        "name": "@next/env",
+        "version": "14.2.33",
+        "purl": "pkg:npm/%40next/env@14.2.33"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "loose-envify",
+        "version": "1.4.0",
+        "purl": "pkg:npm/loose-envify@1.4.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "next",
+        "version": "14.2.33",
+        "purl": "pkg:npm/next@14.2.33",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react",
+        "version": "18.3.1",
+        "purl": "pkg:npm/react@18.3.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react-dom",
+        "version": "18.3.1",
+        "purl": "pkg:npm/react-dom@18.3.1",
+        "direct": true
+      },
+      {
+        "ecosystem": "npm",
+        "name": "typescript",
+        "version": "5.9.3",
+        "purl": "pkg:npm/typescript@5.9.3",
+        "direct": true,
+        "dev": true
+      }
+    ],
+    "warnings": []
+  }
+}

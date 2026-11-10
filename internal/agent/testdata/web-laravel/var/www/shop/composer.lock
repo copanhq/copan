@@ -1,0 +1,388 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "3622674eac7ade5cdecb55dcdebcd04dc6e25a35",
+    "packages": [
+        {
+            "name": "laravel/framework",
+            "version": "v11.31.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/framework.git",
+                "reference": "2970a17ed527b6908931d0710685f5b404139d48"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/laravel/framework/zipball/2970a17ed527b6908931d0710685f5b404139d48",
+                "reference": "2970a17ed527b6908931d0710685f5b404139d48",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.2"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Laravel\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "laravel/framework (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "guzzlehttp/guzzle",
+            "version": "7.9.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/guzzlehttp/guzzle.git",
+                "reference": "1b6dd45037ff791f30ed249b8a36a658ee072736"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/guzzlehttp/guzzle/zipball/1b6dd45037ff791f30ed249b8a36a658ee072736",
+                "reference": "1b6dd45037ff791f30ed249b8a36a658ee072736",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Guzzlehttp\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "guzzlehttp/guzzle (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "monolog/monolog",
+            "version": "3.8.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/monolog/monolog.git",
+                "reference": "c15fdba21fd95c7b178cd26de4661d106b5b85f0"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/monolog/monolog/zipball/c15fdba21fd95c7b178cd26de4661d106b5b85f0",
+                "reference": "c15fdba21fd95c7b178cd26de4661d106b5b85f0",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Monolog\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "monolog/monolog (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "nesbot/carbon",
+            "version": "3.8.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/nesbot/carbon.git",
+                "reference": "fd787e09f7d8e01582b0f0b8ef4ff7ed17ca4180"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/nesbot/carbon/zipball/fd787e09f7d8e01582b0f0b8ef4ff7ed17ca4180",
+                "reference": "fd787e09f7d8e01582b0f0b8ef4ff7ed17ca4180",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Nesbot\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "nesbot/carbon (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "symfony/http-foundation",
+            "version": "v7.1.8",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/symfony/http-foundation.git",
+                "reference": "c25508194a714697ac9d868fa7748bb6a0ee6ec4"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/symfony/http-foundation/zipball/c25508194a714697ac9d868fa7748bb6a0ee6ec4",
+                "reference": "c25508194a714697ac9d868fa7748bb6a0ee6ec4",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Symfony\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "symfony/http-foundation (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "symfony/http-kernel",
+            "version": "v7.1.8",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/symfony/http-kernel.git",
+                "reference": "497c216a42516227f6d37c84b82df12bda76837a"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/symfony/http-kernel/zipball/497c216a42516227f6d37c84b82df12bda76837a",
+                "reference": "497c216a42516227f6d37c84b82df12bda76837a",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Symfony\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "symfony/http-kernel (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "league/flysystem",
+            "version": "3.29.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/league/flysystem.git",
+                "reference": "474bf5a5bdbafe4de4617f8311e9b3c01d36c7ba"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/league/flysystem/zipball/474bf5a5bdbafe4de4617f8311e9b3c01d36c7ba",
+                "reference": "474bf5a5bdbafe4de4617f8311e9b3c01d36c7ba",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "League\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "league/flysystem (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "laravel/sanctum",
+            "version": "v4.0.3",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/sanctum.git",
+                "reference": "0aa8414093d9c5c25e6eecc51e78f87c7fbc4398"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/laravel/sanctum/zipball/0aa8414093d9c5c25e6eecc51e78f87c7fbc4398",
+                "reference": "0aa8414093d9c5c25e6eecc51e78f87c7fbc4398",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Laravel\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "laravel/sanctum (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "laravel/tinker",
+            "version": "v2.10.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/tinker.git",
+                "reference": "23af37bebddbfc3ae0a59c69d3e7d6fb7cb91de5"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/laravel/tinker/zipball/23af37bebddbfc3ae0a59c69d3e7d6fb7cb91de5",
+                "reference": "23af37bebddbfc3ae0a59c69d3e7d6fb7cb91de5",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Laravel\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "laravel/tinker (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        }
+    ],
+    "packages-dev": [
+        {
+            "name": "phpunit/phpunit",
+            "version": "11.4.3",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/phpunit/phpunit.git",
+                "reference": "cdadeab1e7f939a9afc55ec8c336d7e5141a2442"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/phpunit/phpunit/zipball/cdadeab1e7f939a9afc55ec8c336d7e5141a2442",
+                "reference": "cdadeab1e7f939a9afc55ec8c336d7e5141a2442",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Phpunit\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "phpunit/phpunit (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "mockery/mockery",
+            "version": "1.6.12",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/mockery/mockery.git",
+                "reference": "6929a94bb310926707d035382f4343c6ae8d4b07"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/mockery/mockery/zipball/6929a94bb310926707d035382f4343c6ae8d4b07",
+                "reference": "6929a94bb310926707d035382f4343c6ae8d4b07",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Mockery\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "mockery/mockery (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "fakerphp/faker",
+            "version": "v1.24.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/fakerphp/faker.git",
+                "reference": "de311c66eb459fb1c8ef78023b4183dbb321708b"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/fakerphp/faker/zipball/de311c66eb459fb1c8ef78023b4183dbb321708b",
+                "reference": "de311c66eb459fb1c8ef78023b4183dbb321708b",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Fakerphp\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "fakerphp/faker (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        },
+        {
+            "name": "laravel/pint",
+            "version": "v1.18.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/laravel/pint.git",
+                "reference": "4671dd8b0a773c3a01684af8eab959a826fa2807"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/laravel/pint/zipball/4671dd8b0a773c3a01684af8eab959a826fa2807",
+                "reference": "4671dd8b0a773c3a01684af8eab959a826fa2807",
+                "shasum": ""
+            },
+            "require": {},
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Laravel\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "laravel/pint (fixture)",
+            "time": "2026-10-01T12:00:00+00:00"
+        }
+    ],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": true,
+    "prefer-lowest": false,
+    "platform": {
+        "php": "^8.2"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.6.0"
+}

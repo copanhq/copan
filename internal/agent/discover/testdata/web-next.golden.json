@@ -1,0 +1,56 @@
+{
+  "sites": [
+    {
+      "domains": [
+        "app.example.com"
+      ],
+      "path": "/var/www/app-front",
+      "stack": "nextjs",
+      "backends": [
+        {
+          "kind": "proxy",
+          "addr": "127.0.0.1:3000"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/app.example.com"
+      ],
+      "warnings": []
+    },
+    {
+      "domains": [
+        "example.com"
+      ],
+      "path": "/var/www/marketing",
+      "stack": "nextjs",
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/example.com"
+      ],
+      "warnings": []
+    },
+    {
+      "domains": [
+        "landing.example.com",
+        "promo.example.com"
+      ],
+      "path": "",
+      "stack": "unknown",
+      "backends": [
+        {
+          "kind": "proxy",
+          "addr": "127.0.0.1:3100"
+        }
+      ],
+      "source": "nginx",
+      "nginx_files": [
+        "/etc/nginx/sites-enabled/landing.example.com"
+      ],
+      "warnings": [
+        "application path unknown: add a sites[] entry with domain and path to agent.yaml"
+      ]
+    }
+  ],
+  "warnings": []
+}
