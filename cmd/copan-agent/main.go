@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,10 +16,15 @@ import (
 	"syscall"
 	"time"
 
+	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
+	"github.com/copanhq/copan/internal/agent/collect"
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
 	"github.com/copanhq/copan/internal/agent/metrics"
+	"github.com/copanhq/copan/internal/agent/queue"
+	"github.com/copanhq/copan/internal/agent/run"
+	"github.com/copanhq/copan/internal/agent/sender"
 )
 
 // Set at build time: go build -ldflags "-X main.version=0.1.0".
@@ -250,12 +256,78 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 		return fmt.Errorf("%s: %w", *configPath, err)
 	}
 
-	return run(ctx, cfg)
+	return runAgent(ctx, cfg, slog.Default())
 }
 
-func run(ctx context.Context, cfg *config.Config) error {
-	// TODO: collectors loop, disk buffer, push to cfg.ServerURL; return on ctx.Done().
-	return nil
+// runAgent collects into the disk queue and delivers it to the server until
+// ctx is done (SIGINT/SIGTERM), then flushes for up to 10s.
+func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
+	fsys := os.DirFS("/")
+
+	// Fail fast on what an operator must fix: queue dir, token file.
+	q, err := queue.Open(cfg.QueueDir, queue.Options{})
+	if err != nil {
+		return err
+	}
+	client, err := sender.NewClient(sender.ClientOptions{
+		ServerURL: cfg.ServerURL,
+		TokenFile: cfg.TokenFile,
+		Version:   version,
+	})
+	if err != nil {
+		return err
+	}
+
+	hostCol := host.New(fsys, host.Options{
+		Live:   true,
+		Watch:  cfg.Services.Watch,
+		Ignore: cfg.Services.Ignore,
+	})
+	// Identity for Register and ReportRequest. Files only: fast, no systemctl;
+	// the host collector's first run sends the full snapshot right after.
+	id, err := host.New(fsys, host.Options{}).Host(ctx)
+	if err != nil {
+		return err
+	}
+	if id.MachineID == "" || id.Hostname == "" {
+		// No /etc/machine-id (macOS, some containers): ask the live system.
+		if live, err := hostCol.Host(ctx); err == nil {
+			id.MachineID = cmp.Or(id.MachineID, live.MachineID)
+			id.Hostname = cmp.Or(id.Hostname, live.Hostname)
+		}
+	}
+
+	instr := make(chan *agentv1.Instructions, 1)
+	snd := sender.New(sender.Options{
+		Client:       client,
+		Queue:        q,
+		MachineID:    id.MachineID,
+		Hostname:     id.Hostname,
+		Log:          log,
+		Instructions: instr,
+	})
+
+	st := q.Stats()
+	log.Info("copan-agent starting", "version", version, "server", cfg.ServerURL,
+		"hostname", id.Hostname, "machine_id", id.MachineID,
+		"queue", cfg.QueueDir, "queued", st.Len, "queued_bytes", st.Bytes)
+
+	a := &run.Agent{
+		Collectors: []collect.Collector{
+			metrics.New(),
+			hostCol,
+			run.Inventory{FS: fsys, Overrides: cfg.Sites},
+		},
+		Queue:        q,
+		Sender:       snd,
+		Instructions: instr,
+		Log:          log,
+	}
+	err = a.Run(ctx)
+
+	st = q.Stats()
+	log.Info("copan-agent stopped", "queued", st.Len, "dropped", st.Dropped)
+	return err
 }
 
 // ---- helpers ----

@@ -6,6 +6,7 @@
 
 server_url: https://monitor.company.tm
 token_file: /etc/copan/token
+queue_dir: /var/lib/copan/queue   # unsent data waits here (max 50 MB / 7 days)
 
 sites:
   - domain: shop.company.tm

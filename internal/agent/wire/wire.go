@@ -1,0 +1,29 @@
+package wire
+
+import (
+	"fmt"
+	"time"
+
+	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
+	"github.com/copanhq/copan/internal/agent/discover"
+	"github.com/copanhq/copan/internal/agent/host"
+	"github.com/copanhq/copan/internal/agent/metrics"
+	"github.com/oklog/ulid/v2"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func Envelope(v any, now time.Time) (*agentv1.Envelope, error) {
+	e := &agentv1.Envelope{Id: ulid.Make().String(), CollectedAt: timestamppb.New(now)}
+	switch v := v.(type) {
+	case metrics.Sample:
+		e.CollectedAt = timestamppb.New(v.Time) // sample time, not enqueue time
+		e.Payload = &agentv1.Envelope_Metrics{Metrics: Metrics(v)}
+	case host.Host:
+		e.Payload = &agentv1.Envelope_Host{Host: Host(v)}
+	case discover.Result:
+		e.Payload = &agentv1.Envelope_Inventory{Inventory: Inventory(v)}
+	default:
+		return nil, fmt.Errorf("wire: unsupported payload %T", v)
+	}
+	return e, nil
+}

@@ -18,6 +18,7 @@ import (
 const (
 	DefaultPath      = "/etc/copan/agent.yaml"
 	DefaultTokenFile = "/etc/copan/token"
+	DefaultQueueDir  = "/var/lib/copan/queue"
 )
 
 type Stack string
@@ -39,6 +40,7 @@ func (s Stack) Valid() bool {
 type Config struct {
 	ServerURL string   `yaml:"server_url"`
 	TokenFile string   `yaml:"token_file"`
+	QueueDir  string   `yaml:"queue_dir"` // disk buffer for unsent data
 	Sites     []Site   `yaml:"sites"`
 	Services  Services `yaml:"services"`
 }
@@ -102,6 +104,9 @@ func (c *Config) applyDefaults() {
 	if c.TokenFile == "" {
 		c.TokenFile = DefaultTokenFile
 	}
+	if c.QueueDir == "" {
+		c.QueueDir = DefaultQueueDir
+	}
 	c.ServerURL = strings.TrimRight(c.ServerURL, "/")
 	for i := range c.Sites {
 		c.Sites[i].Domain = strings.ToLower(strings.TrimSpace(c.Sites[i].Domain))
@@ -120,6 +125,9 @@ func (c *Config) Validate() error {
 	}
 	if !path.IsAbs(c.TokenFile) {
 		errs = append(errs, fmt.Errorf("token_file: must be an absolute path, got %q", c.TokenFile))
+	}
+	if !path.IsAbs(c.QueueDir) {
+		errs = append(errs, fmt.Errorf("queue_dir: must be an absolute path, got %q", c.QueueDir))
 	}
 	seen := make(map[string]int, len(c.Sites))
 	for i, s := range c.Sites {

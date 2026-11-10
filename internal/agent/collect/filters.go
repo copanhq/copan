@@ -18,7 +18,7 @@ var skipFstypes = []string{
 	"tmpfs", "devtmpfs", "ramfs", "overlay", "squashfs", "proc", "sysfs", "devpts",
 	"securityfs", "debugfs", "tracefs", "configfs", "pstore", "bpf", "mqueue",
 	"hugetlbfs", "nsfs", "autofs", "binfmt_misc", "fusectl", "efivarfs", "rpc_pipefs",
-	"devfs", "nullfs", // macOS
+	"devfs", "nullfs", "nfs", "nfs4", "cifs", "smb3", // macOS
 }
 
 var skipMountPrefixes = []string{

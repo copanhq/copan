@@ -30,6 +30,9 @@ sites:
 	if cfg.TokenFile != DefaultTokenFile {
 		t.Errorf("TokenFile = %q, want default %q", cfg.TokenFile, DefaultTokenFile)
 	}
+	if cfg.QueueDir != DefaultQueueDir {
+		t.Errorf("QueueDir = %q, want default %q", cfg.QueueDir, DefaultQueueDir)
+	}
 	if len(cfg.Sites) != 1 || cfg.Sites[0].Domain != "shop.company.tm" || cfg.Sites[0].Runtime["node"] != "20.11" {
 		t.Errorf("Sites = %+v", cfg.Sites)
 	}
@@ -83,6 +86,7 @@ func TestParseErrors(t *testing.T) {
 		"unknown key":      {"server_ulr: https://x.tm\n", "field server_ulr not found"},
 		"http server":      {"server_url: http://monitor.company.tm\n", "must use https"},
 		"relative token":   {"token_file: token\n", "token_file: must be an absolute path"},
+		"relative queue":   {"queue_dir: queue\n", "queue_dir: must be an absolute path"},
 		"missing domain":   {"sites:\n  - path: /var/www/a\n", "domain is required"},
 		"domain with url":  {"sites:\n  - domain: https://a.tm\n", "bare hostname"},
 		"duplicate domain": {"sites:\n  - domain: a.tm\n  - domain: A.tm\n", "duplicate of sites[0]"},

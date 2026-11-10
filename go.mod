@@ -11,6 +11,7 @@ tool (
 
 require (
 	connectrpc.com/connect/v2 v2.0.2
+	github.com/oklog/ulid/v2 v2.1.2
 	github.com/shirou/gopsutil/v4 v4.26.10
 	go.yaml.in/yaml/v3 v3.0.6
 	google.golang.org/protobuf v1.36.13-0.20261016172727-e9ee2a76ab8e

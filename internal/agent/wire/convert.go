@@ -1,0 +1,166 @@
+package wire
+
+import (
+	"math"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
+	"github.com/copanhq/copan/internal/agent/config"
+	"github.com/copanhq/copan/internal/agent/discover"
+	"github.com/copanhq/copan/internal/agent/host"
+	"github.com/copanhq/copan/internal/agent/lockfile"
+	"github.com/copanhq/copan/internal/agent/metrics"
+)
+
+// Metrics converts a resource sample. The sample time goes into
+// Envelope.collected_at, not into the message.
+func Metrics(s metrics.Sample) *agentv1.MetricsSample {
+	out := &agentv1.MetricsSample{
+		Metrics:  make([]*agentv1.Metric, len(s.Metrics)),
+		Warnings: s.Warnings,
+	}
+	for i, m := range s.Metrics {
+		out.Metrics[i] = &agentv1.Metric{Name: m.Name, Tag: m.Tag, Value: m.Value}
+	}
+	return out
+}
+
+func Host(h host.Host) *agentv1.Host {
+	out := &agentv1.Host{
+		Hostname:  h.Hostname,
+		MachineId: h.MachineID,
+		Os: &agentv1.OperatingSystem{
+			Id:         h.OS.ID,
+			VersionId:  h.OS.VersionID,
+			PrettyName: h.OS.PrettyName,
+			Codename:   h.OS.Codename,
+		},
+		Kernel:         h.Kernel,
+		Arch:           h.Arch,
+		Virtualization: h.Virtualization,
+		BootTime:       timestamp(h.BootTime),
+		Timezone:       h.Timezone,
+		Cpu: &agentv1.CPU{
+			Model:   h.CPU.Model,
+			Cores:   u32(h.CPU.Cores),
+			Threads: u32(h.CPU.Threads),
+		},
+		MemTotal:       h.MemTotal,
+		SwapTotal:      h.SwapTotal,
+		Addrs:          h.Addrs,
+		Mounts:         make([]*agentv1.Mount, len(h.Mounts)),
+		Services:       make([]*agentv1.Service, len(h.Services)),
+		RebootRequired: h.RebootRequired,
+		RebootPackages: h.RebootPackages,
+		Warnings:       h.Warnings,
+	}
+	for i, m := range h.Mounts {
+		out.Mounts[i] = &agentv1.Mount{Path: m.Path, Device: m.Device, Fstype: m.FSType, Total: m.Total}
+	}
+	for i, s := range h.Services {
+		out.Services[i] = &agentv1.Service{Unit: s.Unit, Active: s.Active, Sub: s.Sub, Restarts: u32(s.Restarts)}
+	}
+	return out
+}
+
+func Inventory(r discover.Result) *agentv1.Inventory {
+	out := &agentv1.Inventory{
+		Sites:    make([]*agentv1.Site, len(r.Sites)),
+		Warnings: r.Warnings,
+	}
+	for i, s := range r.Sites {
+		out.Sites[i] = site(s)
+	}
+	return out
+}
+
+func site(s discover.Site) *agentv1.Site {
+	out := &agentv1.Site{
+		Domains:          s.Domains,
+		Patterns:         s.Patterns,
+		Path:             s.Path,
+		Stack:            Stack(s.Stack),
+		Runtime:          s.Runtime,
+		Backends:         make([]*agentv1.Backend, len(s.Backends)),
+		HealthUrl:        s.HealthURL,
+		Source:           Source(s.Source),
+		FrameworkVersion: s.FrameworkVersion,
+		LockHash:         s.LockHash,
+		LockFiles:        s.LockFiles,
+		Packages:         make([]*agentv1.Package, len(s.Packages)),
+		NginxFiles:       s.NginxFiles,
+		Warnings:         s.Warnings,
+	}
+	for i, b := range s.Backends {
+		out.Backends[i] = &agentv1.Backend{Kind: BackendKind(b.Kind), Addr: b.Addr}
+	}
+	for i, p := range s.Packages {
+		out.Packages[i] = &agentv1.Package{
+			Ecosystem: Ecosystem(p.Ecosystem),
+			Name:      p.Name,
+			Version:   p.Version,
+			Purl:      p.PURL,
+			Direct:    p.Direct,
+			Dev:       p.Dev,
+		}
+	}
+	return out
+}
+
+// ---- enums ----
+//
+// The agent's own vocabulary is strings; the wire uses enums. Anything not in
+// a table maps to *_UNSPECIFIED, and TestEnumsCoverGoValues fails if a known
+// Go value is missing, so adding a stack without updating the proto is caught.
+
+var stacks = map[config.Stack]agentv1.Stack{
+	discover.StackUnknown: agentv1.Stack_STACK_UNKNOWN,
+	config.StackLaravel:   agentv1.Stack_STACK_LARAVEL,
+	config.StackDjango:    agentv1.Stack_STACK_DJANGO,
+	config.StackNextJS:    agentv1.Stack_STACK_NEXTJS,
+}
+
+var sources = map[string]agentv1.Source{
+	discover.SourceNginx:       agentv1.Source_SOURCE_NGINX,
+	discover.SourceConfig:      agentv1.Source_SOURCE_CONFIG,
+	discover.SourceNginxConfig: agentv1.Source_SOURCE_NGINX_CONFIG,
+}
+
+var backendKinds = map[string]agentv1.BackendKind{
+	"fastcgi": agentv1.BackendKind_BACKEND_KIND_FASTCGI,
+	"proxy":   agentv1.BackendKind_BACKEND_KIND_PROXY,
+	"uwsgi":   agentv1.BackendKind_BACKEND_KIND_UWSGI,
+}
+
+var ecosystems = map[lockfile.Ecosystem]agentv1.Ecosystem{
+	lockfile.Composer: agentv1.Ecosystem_ECOSYSTEM_COMPOSER,
+	lockfile.NPM:      agentv1.Ecosystem_ECOSYSTEM_NPM,
+	lockfile.PyPI:     agentv1.Ecosystem_ECOSYSTEM_PYPI,
+}
+
+func Stack(s config.Stack) agentv1.Stack               { return stacks[s] }
+func Source(s string) agentv1.Source                   { return sources[s] }
+func BackendKind(k string) agentv1.BackendKind         { return backendKinds[k] }
+func Ecosystem(e lockfile.Ecosystem) agentv1.Ecosystem { return ecosystems[e] }
+
+// ---- helpers ----
+
+// timestamp maps the zero time (not collected) to an unset field, not 1970.
+func timestamp(t time.Time) *timestamppb.Timestamp {
+	if t.IsZero() {
+		return nil
+	}
+	return timestamppb.New(t)
+}
+
+func u32(n int) uint32 {
+	switch {
+	case n < 0:
+		return 0
+	case n > math.MaxUint32:
+		return math.MaxUint32
+	}
+	return uint32(n)
+}
