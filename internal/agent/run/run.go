@@ -27,6 +27,13 @@ type Queue interface {
 	Put(*agentv1.Envelope) error
 }
 
+// ChangeDetector is implemented by collectors that can cheaply tell, between
+// their regular runs, that a new collection is due (Inventory: a deploy).
+type ChangeDetector interface {
+	CheckInterval() time.Duration
+	Changed(ctx context.Context) (changed bool, reason string)
+}
+
 // Sender delivers what the collectors queued (sender.Sender).
 type Sender interface {
 	Run(ctx context.Context) error
@@ -73,6 +80,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	for _, c := range a.Collectors {
 		wg.Go(func() { a.loop(ctx, c, a.triggers[c.Name()]) })
+		if d, ok := c.(ChangeDetector); ok {
+			wg.Go(func() { a.watch(ctx, c, d) })
+		}
 	}
 	if a.Sender != nil {
 		wg.Go(func() {
@@ -107,7 +117,6 @@ func (a *Agent) loop(ctx context.Context, c collect.Collector, trigger <-chan st
 			return
 		case <-t.C:
 		case <-trigger:
-			a.Log.Info("collecting on server request", "collector", c.Name())
 		}
 
 		res, err := a.collectOnce(ctx, c)
@@ -158,7 +167,7 @@ func (a *Agent) handleInstructions(ctx context.Context) {
 			return
 		case in := <-a.Instructions:
 			if in.GetSendInventoryNow() {
-				a.Trigger("inventory")
+				a.Trigger("inventory", "requested by server")
 			}
 			if s := in.GetMetricsIntervalSeconds(); s > 0 {
 				d := min(max(time.Duration(s)*time.Second, minMetricsInterval), maxMetricsInterval)
@@ -176,7 +185,7 @@ func (a *Agent) handleInstructions(ctx context.Context) {
 
 // Trigger makes the named collector run now instead of at its next tick.
 // Unknown names are ignored; repeated triggers before it runs collapse into one.
-func (a *Agent) Trigger(name string) {
+func (a *Agent) Trigger(name, reason string) {
 	a.mu.Lock()
 	ch := a.triggers[name]
 	a.mu.Unlock()
@@ -185,7 +194,24 @@ func (a *Agent) Trigger(name string) {
 	}
 	select {
 	case ch <- struct{}{}:
+		a.Log.Info("collecting now", "collector", name, "reason", reason)
 	default:
+	}
+}
+
+// watch polls d and triggers c when it reports a change.
+func (a *Agent) watch(ctx context.Context, c collect.Collector, d ChangeDetector) {
+	t := time.NewTicker(max(d.CheckInterval(), a.MinInterval))
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if changed, reason := d.Changed(ctx); changed {
+			a.Trigger(c.Name(), reason)
+		}
 	}
 }
 

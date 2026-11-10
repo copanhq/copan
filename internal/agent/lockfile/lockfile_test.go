@@ -265,6 +265,24 @@ func TestHashChangesWithContent(t *testing.T) {
 	}
 }
 
+func TestHashMatchesScan(t *testing.T) {
+	for _, host := range []string{"web-laravel", "web-django", "web-next", "web-mixed"} {
+		root, err := os.OpenRoot(filepath.Join("..", "testdata", host))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range []string{"/var/www/shop", "/var/www/crm/current", "/srv/portal", "/var/www/app-front", "/opt/landing", "/var/www/market-backend", "/nonexistent"} {
+			if got, want := Hash(root.FS(), dir), Scan(root.FS(), dir).Hash; got != want {
+				t.Errorf("%s %s: Hash %q != Scan %q", host, dir, got, want)
+			}
+		}
+		root.Close()
+	}
+	if h := Hash(mapFS(map[string]string{"/app/composer.lock": "{"}), "/app"); h == "" {
+		t.Error("a malformed lock file still counts: it was deployed")
+	}
+}
+
 // TestGolden pins the result for every app directory in the fixtures.
 // Regenerate: go test ./internal/agent/lockfile -run Golden -update
 func TestGolden(t *testing.T) {

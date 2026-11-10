@@ -316,7 +316,7 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Collectors: []collect.Collector{
 			metrics.New(),
 			hostCol,
-			run.Inventory{FS: fsys, Overrides: cfg.Sites},
+			&run.Inventory{FS: fsys, Overrides: cfg.Sites}, // re-scans within 5 min of a deploy
 		},
 		Queue:        q,
 		Sender:       snd,

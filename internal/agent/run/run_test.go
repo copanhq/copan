@@ -186,7 +186,7 @@ func TestInstructions(t *testing.T) {
 	if met.calls.Load() != 1 {
 		t.Errorf("an interval change must not trigger an extra collection")
 	}
-	a.Trigger("no-such-collector") // ignored, no panic
+	a.Trigger("no-such-collector", "test") // ignored, no panic
 }
 
 func TestInventoryCollector(t *testing.T) {
@@ -195,7 +195,7 @@ func TestInventoryCollector(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	res, err := Inventory{FS: root.FS()}.Collect(context.Background())
+	res, err := (&Inventory{FS: root.FS()}).Collect(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestInventoryCollector(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := (Inventory{FS: root.FS()}).Collect(ctx); err == nil {
+	if _, err := (&Inventory{FS: root.FS()}).Collect(ctx); err == nil {
 		t.Error("cancelled ctx must not start a scan")
 	}
 }

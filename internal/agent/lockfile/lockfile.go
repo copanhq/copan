@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io/fs"
 	"path"
 	"slices"
@@ -64,7 +65,7 @@ var unsupported = []string{"pnpm-lock.yaml", "yarn.lock", "bun.lock", "poetry.lo
 // fsys). It never fails: unreadable or malformed files become warnings.
 func Scan(fsys fs.FS, dir string) Result {
 	res := Result{Files: []string{}, Packages: []Package{}, Warnings: []string{}}
-	h := sha256.New()
+	h := newLockHasher()
 
 	for _, p := range parsers {
 		name := path.Join(dir, p.file)
@@ -76,8 +77,7 @@ func Scan(fsys fs.FS, dir string) Result {
 			continue
 		}
 		res.Files = append(res.Files, name)
-		fmt.Fprintf(h, "%s\x00%d\x00", p.file, len(data))
-		h.Write(data)
+		h.add(p.file, data)
 
 		pkgs, warns, err := p.parse(fsys, dir, data)
 		for _, w := range warns {
@@ -95,11 +95,42 @@ func Scan(fsys fs.FS, dir string) Result {
 		}
 	}
 
-	if len(res.Files) > 0 {
-		res.Hash = "sha256:" + hex.EncodeToString(h.Sum(nil))
-	}
+	res.Hash = h.sum()
 	res.Packages = dedupe(res.Packages)
 	return res
+}
+
+// Hash returns the hash Scan would report for dir, reading the lock files but
+// not parsing them: cheap enough to poll for deploys. "" when there are none.
+func Hash(fsys fs.FS, dir string) string {
+	h := newLockHasher()
+	for _, p := range parsers {
+		if data, err := readFile(fsys, path.Join(dir, p.file)); err == nil {
+			h.add(p.file, data)
+		}
+	}
+	return h.sum()
+}
+
+// lockHasher is the one definition of the lock hash, shared by Scan and Hash.
+type lockHasher struct {
+	h hash.Hash
+	n int
+}
+
+func newLockHasher() *lockHasher { return &lockHasher{h: sha256.New()} }
+
+func (l *lockHasher) add(file string, data []byte) {
+	fmt.Fprintf(l.h, "%s\x00%d\x00", file, len(data))
+	l.h.Write(data)
+	l.n++
+}
+
+func (l *lockHasher) sum() string {
+	if l.n == 0 {
+		return ""
+	}
+	return "sha256:" + hex.EncodeToString(l.h.Sum(nil))
 }
 
 // Find returns the version of the named package, e.g. Find(pkgs, Composer, "laravel/framework").
