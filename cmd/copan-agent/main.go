@@ -17,6 +17,8 @@ import (
 
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
+	"github.com/copanhq/copan/internal/agent/host"
+	"github.com/copanhq/copan/internal/agent/metrics"
 )
 
 // Set at build time: go build -ldflags "-X main.version=0.1.0".
@@ -34,7 +36,8 @@ Usage:
   copan-agent <command> [flags]
 
 Commands:
-  scan       discover sites and print inventory as JSON (read-only, no network)
+  scan       print host and site inventory as JSON (read-only, no network)
+  metrics    print resource samples as JSON lines (what run sends every 30s)
   run        run the agent: collect and push to the server
   version    print version
 
@@ -59,6 +62,8 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch cmd, rest := args[0], args[1:]; cmd {
 	case "scan":
 		err = cmdScan(ctx, rest, stdout, stderr)
+	case "metrics":
+		err = cmdMetrics(ctx, rest, stdout, stderr)
 	case "run":
 		err = cmdRun(ctx, rest, stderr)
 	case "version", "-v", "--version":
@@ -127,17 +132,35 @@ type scanReport struct {
 	AgentVersion string          `json:"agent_version"`
 	ScannedAt    time.Time       `json:"scanned_at"`
 	Root         string          `json:"root,omitempty"` // only when not "/"
+	Host         host.Host       `json:"host"`
 	Sites        []discover.Site `json:"sites"`
 	Warnings     []string        `json:"warnings"`
 }
 
-func scan(_ context.Context, stdout io.Writer, opts scanOptions) error {
+func scan(ctx context.Context, stdout io.Writer, opts scanOptions) error {
 	if fi, err := os.Stat(opts.Root); err != nil || !fi.IsDir() {
 		return usageError{cmd: "scan", err: fmt.Errorf("--root %s is not a directory", opts.Root)}
 	}
 	// os.DirFS, not os.Root: release dirs are often absolute symlinks
 	// (current -> /var/www/app/releases/N), and os.Root rejects those even at "/".
-	res, err := discover.Discover(os.DirFS(opts.Root), discover.Options{
+	fsys := os.DirFS(opts.Root)
+
+	// With --root the files describe another machine: don't mix in this one's
+	// kernel, CPU, mounts and services.
+	live := opts.Root == "/"
+	h, err := host.New(fsys, host.Options{
+		Live:   live,
+		Watch:  opts.Config.Services.Watch,
+		Ignore: opts.Config.Services.Ignore,
+	}).Host(ctx)
+	if err != nil {
+		return err
+	}
+	if !live {
+		h.Warnings = append(h.Warnings, "--root is set: only identity files were read; kernel, CPU, memory, mounts, addresses and services are not collected")
+	}
+
+	res, err := discover.Discover(fsys, discover.Options{
 		Overrides: opts.Config.Sites,
 		Packages:  !opts.NoPackages,
 	})
@@ -148,6 +171,7 @@ func scan(_ context.Context, stdout io.Writer, opts scanOptions) error {
 	report := scanReport{
 		AgentVersion: version,
 		ScannedAt:    time.Now().UTC().Truncate(time.Second),
+		Host:         h,
 		Sites:        res.Sites,
 		Warnings:     res.Warnings,
 	}
@@ -160,6 +184,52 @@ func scan(_ context.Context, stdout io.Writer, opts scanOptions) error {
 		enc.SetIndent("", "  ")
 	}
 	return enc.Encode(report)
+}
+
+// ---- metrics ----
+
+func cmdMetrics(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("metrics", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	every := flags.Duration("interval", 5*time.Second, "time between samples")
+	count := flags.Int("count", 3, "number of samples; 0 = until interrupted")
+	pretty := flags.Bool("pretty", false, "indent JSON output")
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if *every <= 0 || *count < 0 {
+		return usageError{cmd: "metrics", err: errors.New("--interval must be > 0 and --count >= 0")}
+	}
+
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false)
+	if *pretty {
+		enc.SetIndent("", "  ")
+	}
+	// The first sample has no rates (CPU %, network bytes/s): they need a previous one.
+	c := metrics.New()
+	tick := time.NewTicker(*every)
+	defer tick.Stop()
+	for i := 0; *count == 0 || i < *count; i++ {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-tick.C:
+			}
+		}
+		s, err := c.Sample(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil // Ctrl-C
+			}
+			return err
+		}
+		if err := enc.Encode(s); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---- run ----

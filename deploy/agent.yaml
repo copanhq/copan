@@ -14,3 +14,13 @@ sites:
     health_url: http://127.0.0.1:3000/api/_health
     runtime:
       node: "20.11"
+
+# Systemd units to report. Built in: nginx, apache2, php*-fpm, postgresql,
+# mysql, mariadb, redis, memcached, supervisor, cron, pm2-*, gunicorn*,
+# uwsgi*, docker. Names or path.Match patterns; ".service" is optional.
+services:
+  watch:
+    - laravel-horizon
+    - shop-front       # the Next.js app above, run by systemd
+  ignore:
+    - docker

@@ -1,0 +1,15 @@
+apparmor.service                       loaded    active   exited  Load AppArmor profiles
+cron.service                           loaded    active   running Regular background program processing daemon
+gunicorn-portal.service                loaded    activating auto-restart gunicorn daemon for portal
+mariadb.service                        not-found inactive dead    mariadb.service
+nginx.service                          loaded    active   running A high performance web server and a reverse proxy server
+php7.4-fpm.service                     loaded    failed   failed  The PHP 7.4 FastCGI Process Manager
+php8.2-fpm.service                     loaded    active   running The PHP 8.2 FastCGI Process Manager
+php8.3-fpm.service                     loaded    inactive dead    The PHP 8.3 FastCGI Process Manager
+pm2-www-data.service                   loaded    active   running PM2 process manager
+postgresql.service                     loaded    active   exited  PostgreSQL RDBMS
+postgresql@16-main.service             loaded    active   running PostgreSQL Cluster 16-main
+redis-server.service                   loaded    active   running Advanced key-value store
+ssh.service                            loaded    active   running OpenBSD Secure Shell server
+supervisor.service                     loaded    active   running Supervisor process control system for UNIX
+systemd-journald.service               loaded    active   running Journal Service

@@ -1,0 +1,150 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: go (vet, test, vulncheck)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "::error::files not formatted with gofmt:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: go.mod is tidy
+        run: go mod tidy -diff
+
+      - run: go vet ./...
+
+      # Includes the live smoke tests (host, metrics) against the runner itself:
+      # a real Ubuntu with systemd, so the systemctl path is exercised too.
+      - run: go test -race -count=1 ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  agent:
+    name: agent (static build, size, deps)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: build linux/amd64 and linux/arm64
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=0.0.0-${GITHUB_SHA::7}" \
+              -o "dist/copan-agent-linux-$arch" ./cmd/copan-agent
+          done
+          ls -l dist
+
+      # The agent runs on every customer server: it must not pull in the server's stack.
+      - name: no server dependencies
+        run: |
+          bad=$(GOOS=linux go list -deps ./cmd/copan-agent | grep -E '^(github\.com/jackc/pgx|github\.com/go-chi/chi|github\.com/riverqueue/river|github\.com/alexedwards/scs|github\.com/copanhq/copan/internal/server)' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::copan-agent imports server packages:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: binary size budget (10 MiB)
+        run: |
+          for f in dist/copan-agent-linux-*; do
+            size=$(stat -c %s "$f")
+            echo "$f: $((size / 1024)) KiB"
+            if [ "$size" -gt $((10 * 1024 * 1024)) ]; then
+              echo "::error file=$f::$((size / 1024)) KiB is over the 10 MiB budget"
+              exit 1
+            fi
+          done
+
+      - name: scan runs on a real host
+        run: ./dist/copan-agent-linux-amd64 scan --pretty | head -c 2000
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: copan-agent-${{ github.sha }}
+          path: dist/
+          retention-days: 7
+
+  proto:
+    name: proto (lint, breaking, generated code)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # buf breaking compares against the base commit
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: buf format
+        run: go tool buf format --diff --exit-code
+
+      - name: buf lint
+        run: go tool buf lint
+
+      # Mixed agent versions talk to one server: a wire-incompatible change must
+      # not land. Skipped when the base commit has no proto/ yet (buf fails on an
+      # empty module).
+      - name: buf breaking
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "no base commit (new branch): skipped"
+            exit 0
+          fi
+          if ! git cat-file -e "$BASE:proto" 2>/dev/null; then
+            echo "base $BASE has no proto/: skipped"
+            exit 0
+          fi
+          go tool buf breaking --against ".git#ref=$BASE"
+
+      - name: generated code is up to date
+        run: |
+          go tool buf generate
+          if [ -n "$(git status --porcelain -- gen/)" ]; then
+            echo "::error::gen/ is stale: run 'go tool buf generate' and commit the result"
+            git status --porcelain -- gen/
+            git diff --stat -- gen/
+            exit 1
+          fi
+
+  fixtures:
+    name: nginx fixtures (nginx -t)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # Every fixture host must pass a real `nginx -t`, otherwise parser tests
+      # would be testing configs nginx itself rejects.
+      - run: internal/agent/testdata/check.sh

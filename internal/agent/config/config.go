@@ -37,9 +37,18 @@ func (s Stack) Valid() bool {
 }
 
 type Config struct {
-	ServerURL string `yaml:"server_url"`
-	TokenFile string `yaml:"token_file"`
-	Sites     []Site `yaml:"sites"`
+	ServerURL string   `yaml:"server_url"`
+	TokenFile string   `yaml:"token_file"`
+	Sites     []Site   `yaml:"sites"`
+	Services  Services `yaml:"services"`
+}
+
+// Services adjusts which systemd units the agent reports. Entries are unit
+// names or path.Match patterns ("horizon-*.service"); a name without a
+// ".service" suffix gets one ("horizon" → "horizon.service").
+type Services struct {
+	Watch  []string `yaml:"watch"`  // added to the built-in list
+	Ignore []string `yaml:"ignore"` // wins over both lists
 }
 
 // Site is a manual override. It is merged into a discovered site with the same
@@ -97,6 +106,8 @@ func (c *Config) applyDefaults() {
 	for i := range c.Sites {
 		c.Sites[i].Domain = strings.ToLower(strings.TrimSpace(c.Sites[i].Domain))
 	}
+	c.Services.Watch = normalizeUnits(c.Services.Watch)
+	c.Services.Ignore = normalizeUnits(c.Services.Ignore)
 }
 
 // Validate checks everything that matters for both scan and run.
@@ -139,7 +150,32 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
+	for _, list := range []struct {
+		name  string
+		units []string
+	}{{"services.watch", c.Services.Watch}, {"services.ignore", c.Services.Ignore}} {
+		for i, u := range list.units {
+			if _, err := path.Match(u, ""); err != nil || u == ".service" || strings.Contains(u, "/") {
+				errs = append(errs, fmt.Errorf("%s[%d]: invalid unit pattern %q", list.name, i, u))
+			}
+		}
+	}
 	return errors.Join(errs...)
+}
+
+func normalizeUnits(units []string) []string {
+	out := make([]string, 0, len(units))
+	for _, u := range units {
+		u = strings.TrimSpace(u)
+		if u != "" && !strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "*") {
+			u += ".service"
+		}
+		out = append(out, u)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // ValidateForRun adds the checks only the long-running agent needs.

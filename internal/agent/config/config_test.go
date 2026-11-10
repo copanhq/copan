@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,30 @@ sites:
 	}
 	if err := cfg.ValidateForRun(); err != nil {
 		t.Errorf("ValidateForRun: %v", err)
+	}
+}
+
+func TestParseServices(t *testing.T) {
+	cfg, err := Parse([]byte(`
+services:
+  watch: [horizon, "queue-*.service", "landing.service", "worker-*"]
+  ignore: [docker.service, "php7.4-fpm"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"horizon.service", "queue-*.service", "landing.service", "worker-*"}; !slices.Equal(cfg.Services.Watch, want) {
+		t.Errorf("watch = %q, want %q", cfg.Services.Watch, want)
+	}
+	if want := []string{"docker.service", "php7.4-fpm.service"}; !slices.Equal(cfg.Services.Ignore, want) {
+		t.Errorf("ignore = %q, want %q", cfg.Services.Ignore, want)
+	}
+
+	_, err = Parse([]byte("services:\n  watch: [\"bad[\"]\n  ignore: [\"/etc/x.service\"]\n"))
+	for _, want := range []string{`services.watch[0]: invalid unit pattern "bad[.service"`, `services.ignore[0]: invalid unit pattern "/etc/x.service"`} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want containing %q", err, want)
+		}
 	}
 }
 
