@@ -16,6 +16,21 @@ jobs:
   go:
     name: go (vet, test, vulncheck)
     runs-on: ubuntu-24.04
+    # copan-server's database tests run against a real TimescaleDB.
+    services:
+      db:
+        image: timescale/timescaledb:latest-pg17
+        env:
+          POSTGRES_PASSWORD: copan
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      COPAN_TEST_DATABASE_URL: postgres://postgres:copan@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v5
 
@@ -75,16 +90,23 @@ jobs:
             exit 1
           fi
 
-      - name: binary size budget (10 MiB)
+      # ~10 MiB today: collectors ~4 MiB, transport (TLS, HTTP/2, protobuf,
+      # Connect) ~6 MiB. The budget catches accidents, not growth.
+      - name: binary size budget (16 MiB)
         run: |
           for f in dist/copan-agent-linux-*; do
             size=$(stat -c %s "$f")
             echo "$f: $((size / 1024)) KiB"
-            if [ "$size" -gt $((10 * 1024 * 1024)) ]; then
-              echo "::error file=$f::$((size / 1024)) KiB is over the 10 MiB budget"
+            if [ "$size" -gt $((16 * 1024 * 1024)) ]; then
+              echo "::error file=$f::$((size / 1024)) KiB is over the 16 MiB budget"
               exit 1
             fi
           done
+
+      - name: copan-server builds
+        env:
+          CGO_ENABLED: "0"
+        run: GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/copan-server-linux-amd64 ./cmd/copan-server
 
       - name: scan runs on a real host
         run: ./dist/copan-agent-linux-amd64 scan --pretty | head -c 2000
@@ -96,7 +118,7 @@ jobs:
           retention-days: 7
 
   proto:
-    name: proto (lint, breaking, generated code)
+    name: codegen (proto lint/breaking, buf + sqlc output)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -137,6 +159,16 @@ jobs:
             echo "::error::gen/ is stale: run 'go tool buf generate' and commit the result"
             git status --porcelain -- gen/
             git diff --stat -- gen/
+            exit 1
+          fi
+
+      - name: sqlc code is up to date
+        run: |
+          go tool sqlc vet
+          go tool sqlc generate
+          if [ -n "$(git status --porcelain -- internal/server/db/)" ]; then
+            echo "::error::internal/server/db is stale: run 'go tool sqlc generate' and commit the result"
+            git status --porcelain -- internal/server/db/
             exit 1
           fi
 

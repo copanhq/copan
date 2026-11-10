@@ -1,0 +1,57 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func TestDownloads(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "copan-agent-linux-amd64"), []byte("ELF..."), 0o644)
+	os.WriteFile(filepath.Join(dir, "copan-agent-linux-amd64.sha256"), []byte("abc  copan-agent-linux-amd64\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("no"), 0o644)
+	os.Mkdir(filepath.Join(dir, "copan-agent-linux-arm64"), 0o755) // a directory must not be served
+
+	r := chi.NewRouter()
+	r.Get("/download/{file}", Downloads(dir))
+	r.Get("/install.sh", InstallScript)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	for path, want := range map[string]int{
+		"/download/copan-agent-linux-amd64":           200,
+		"/download/copan-agent-linux-amd64.sha256":    200,
+		"/download/copan-agent-linux-arm64":           404, // directory
+		"/download/copan-agent-linux-386":             404, // not an allowed name
+		"/download/secret.txt":                        404,
+		"/download/..%2fsecret.txt":                   404,
+		"/download/copan-agent-linux-amd64%2f..%2f..": 404,
+		"/install.sh":                                 200,
+	} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+
+	resp, err := http.Get(srv.URL + "/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf := make([]byte, 64)
+	n, _ := resp.Body.Read(buf)
+	if !strings.HasPrefix(string(buf[:n]), "#!/bin/sh") || !strings.Contains(resp.Header.Get("Content-Type"), "shellscript") {
+		t.Errorf("install.sh: %q %s", buf[:n], resp.Header.Get("Content-Type"))
+	}
+}

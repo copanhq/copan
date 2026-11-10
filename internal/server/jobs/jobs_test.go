@@ -1,0 +1,188 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/copanhq/copan/internal/server/alerts"
+	"github.com/copanhq/copan/internal/server/checks"
+	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/db/dbtest"
+)
+
+type inbox struct {
+	mu    sync.Mutex
+	texts []string
+}
+
+func (b *inbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var m struct {
+		Text string `json:"text"`
+	}
+	json.NewDecoder(r.Body).Decode(&m)
+	b.mu.Lock()
+	b.texts = append(b.texts, m.Text)
+	b.mu.Unlock()
+	fmt.Fprint(w, `{"ok": true}`)
+}
+
+func (b *inbox) has(sub string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, t := range b.texts {
+		if strings.Contains(t, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func waitFor(t *testing.T, what string, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// TestPipeline: a site goes down and comes back; River schedules and runs the
+// checks, the rule opens and resolves the alert, Telegram gets both messages.
+func TestPipeline(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	if _, err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	// The monitored site: 502 until told otherwise.
+	var status atomic.Int32
+	status.Store(http.StatusBadGateway)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(int(status.Load())) }))
+	defer site.Close()
+	tg := &inbox{}
+	tgSrv := httptest.NewServer(tg)
+	defer tgSrv.Close()
+	rdap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"services": []}`) }))
+	defer rdap.Close()
+
+	var server int64
+	pool.QueryRow(ctx, `INSERT INTO servers (name) VALUES ('web-01') RETURNING id`).Scan(&server)
+	if _, err := pool.Exec(ctx, `INSERT INTO sites (server_id, key, domains, stack, seen_at) VALUES ($1, '/var/www/shop', '{shop.example.com}', 'laravel', now())`, server); err != nil {
+		t.Fatal(err)
+	}
+	cfg := fmt.Sprintf(`{"bot_token": "123456789:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K-ra", "chat_id": "-100", "api_url": %q}`, tgSrv.URL)
+	if _, err := db.New(pool).CreateChannel(ctx, db.CreateChannelParams{Name: "ops", Type: "telegram", Config: json.RawMessage(cfg), MinSeverity: "warning"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Every connection goes to the test site; nothing listens on 443, so
+	// uptime falls back to http and SSL is "unknown". RDAP has no services and
+	// WHOIS is unreachable: domain is "unknown". Only "site down" can fire.
+	chk := checks.New()
+	var d net.Dialer
+	chk.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if strings.HasSuffix(addr, ":80") {
+			return d.DialContext(ctx, network, site.Listener.Addr().String())
+		}
+		return d.DialContext(ctx, network, "127.0.0.1:1")
+	}
+	chk.RDAPBootstrapURL = rdap.URL
+	chk.WHOISRootServer = "127.0.0.1:1"
+
+	client, err := NewClient(Deps{
+		Pool: pool, Checker: chk, Rules: alerts.Defaults(),
+		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		ScheduleEvery: 200 * time.Millisecond, EvaluateEvery: 200 * time.Millisecond,
+		Due: func(db.Check, time.Time) bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		client.Stop(sctx)
+	}()
+
+	defer func() {
+		if t.Failed() {
+			dump(t, pool)
+		}
+	}()
+	waitFor(t, "site down alert in Telegram", 30*time.Second, func() bool { return tg.has("Site down: shop.example.com") })
+	if !tg.has("HTTP 502") || !tg.has("CRITICAL") {
+		t.Errorf("message lacks detail: %q", tg.texts)
+	}
+
+	status.Store(http.StatusOK)
+	waitFor(t, "resolved message", 30*time.Second, func() bool { return tg.has("RESOLVED") })
+
+	q := db.New(pool)
+	all, _ := q.ListRecentAlerts(ctx, 10)
+	var siteDown []db.Alert
+	for _, a := range all {
+		if a.Rule == "site_down" {
+			siteDown = append(siteDown, a)
+		}
+	}
+	if len(siteDown) != 1 || siteDown[0].State != "resolved" {
+		t.Fatalf("site_down alerts = %+v", siteDown)
+	}
+	dels, _ := q.ListDeliveries(ctx, siteDown[0].ID)
+	if len(dels) != 2 || dels[0].Status != "sent" || dels[1].Status != "sent" {
+		t.Errorf("deliveries = %+v", dels)
+	}
+	cs, _ := q.ListActiveChecks(ctx)
+	var types []string
+	for _, c := range cs {
+		types = append(types, c.Type+":"+c.Target+"="+c.Status)
+	}
+	if len(cs) != 3 {
+		t.Errorf("checks = %v, want uptime+ssl for shop.example.com and domain for example.com", types)
+	}
+	t.Logf("checks: %v; telegram got %d messages", types, len(tg.texts))
+}
+
+// dump prints the pipeline's state when the test fails.
+func dump(t *testing.T, pool *pgxpool.Pool) {
+	for _, q := range []string{
+		`SELECT kind, state, attempt, coalesce(errors::text, '') FROM river_job ORDER BY id DESC LIMIT 15`,
+		`SELECT type, target, status, fail_count, message FROM checks`,
+		`SELECT rule, state, title FROM alerts`,
+		`SELECT alert_id, event, status, error FROM alert_deliveries`,
+	} {
+		rows, err := pool.Query(context.Background(), q)
+		if err != nil {
+			t.Logf("%s: %v", q, err)
+			continue
+		}
+		t.Logf("== %s", q)
+		for rows.Next() {
+			vals, _ := rows.Values()
+			t.Logf("   %v", vals)
+		}
+		rows.Close()
+	}
+}

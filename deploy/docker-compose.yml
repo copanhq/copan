@@ -1,0 +1,25 @@
+# Local development database for copan-server.
+#
+#   docker compose -f deploy/docker-compose.yml up -d
+#   export COPAN_DATABASE_URL=postgres://postgres:copan@127.0.0.1:55432/copan?sslmode=disable
+#   go run ./cmd/copan-server serve --migrate
+#
+# Tests: export COPAN_TEST_DATABASE_URL=postgres://postgres:copan@127.0.0.1:55432/postgres?sslmode=disable
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17
+    environment:
+      POSTGRES_PASSWORD: copan
+      POSTGRES_DB: copan
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - copan-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  copan-db:
