@@ -1,0 +1,63 @@
+[Unit]
+Description=Çopan monitoring agent
+Documentation=https://github.com/copanhq/copan
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=copan
+Group=copan
+ExecStart=/usr/local/bin/copan-agent run --config /etc/copan/agent.yaml
+
+# Crash or bad deploy: retry forever, slowly. The disk queue keeps data meanwhile.
+Restart=always
+RestartSec=10
+# SIGTERM -> collectors stop, sender flushes for up to 10s.
+TimeoutStopSec=20
+
+# /var/lib/copan: token (rewritten on enrollment) and the disk queue.
+StateDirectory=copan
+StateDirectoryMode=0700
+UMask=0077
+
+# Read-only everywhere else. The agent reads nginx configs, lock files under
+# /var/www, /srv, /opt and /home, /proc and /sys, and asks systemd over D-Bus
+# about units; it writes nothing outside its state directory.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+# AF_UNIX: systemctl -> D-Bus; AF_NETLINK: interface addresses.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+# Blocked calls fail with EPERM instead of killing the agent (the Go runtime
+# probes a few at startup, e.g. setrlimit).
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# A monitoring agent must never be the reason a server is slow.
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

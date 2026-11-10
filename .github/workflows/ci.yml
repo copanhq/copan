@@ -148,3 +148,55 @@ jobs:
       # Every fixture host must pass a real `nginx -t`, otherwise parser tests
       # would be testing configs nginx itself rejects.
       - run: internal/agent/testdata/check.sh
+
+  deploy:
+    name: deploy (install.sh, systemd unit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: shellcheck
+        run: shellcheck -s sh deploy/install.sh
+
+      - name: install.sh embeds deploy/copan-agent.service unchanged
+        run: |
+          sed -n "/^cat >\"\$UNIT\" <<'UNIT'\$/,/^UNIT\$/p" deploy/install.sh | sed '1d;$d' | diff -u deploy/copan-agent.service -
+
+      - name: build agent
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o dist/copan-agent ./cmd/copan-agent
+
+      # The runner is a real Ubuntu with systemd: install for real, start, and
+      # check the sandbox doesn't break the agent. No server is reachable, so
+      # the agent must stay up and keep retrying registration.
+      - name: install
+        run: |
+          sudo deploy/install.sh --server https://monitor.example.com --enroll enroll_ci \
+            --binary dist/copan-agent --groups www-data --no-start
+          sudo systemd-analyze verify /etc/systemd/system/copan-agent.service
+
+      - name: sandbox exposure stays low
+        run: |
+          sudo systemd-analyze security copan-agent.service --no-pager | tail -n 1
+          score=$(sudo systemd-analyze security copan-agent.service --no-pager | tail -n 1 | awk '{print $(NF-1)}')
+          awk -v s="$score" 'BEGIN { exit !(s <= 2.5) }' || { echo "::error::exposure $score is above 2.5"; exit 1; }
+
+      - name: service runs inside the sandbox
+        run: |
+          sudo systemctl start copan-agent
+          sleep 5
+          sudo journalctl -u copan-agent --no-pager -o cat | tail -n 20
+          systemctl is-active copan-agent
+          sudo journalctl -u copan-agent --no-pager -o cat | grep -q "copan-agent starting"
+          test "$(systemctl show copan-agent -p NRestarts --value)" = 0
+
+      - name: uninstall
+        run: |
+          sudo deploy/install.sh --uninstall --purge
+          ! id copan
+          test ! -e /usr/local/bin/copan-agent

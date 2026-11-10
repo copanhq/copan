@@ -5,7 +5,7 @@
 # Empty fields keep the discovered value.
 
 server_url: https://monitor.company.tm
-token_file: /etc/copan/token
+token_file: /var/lib/copan/token  # written by the agent after enrollment
 queue_dir: /var/lib/copan/queue   # unsent data waits here (max 50 MB / 7 days)
 
 sites:

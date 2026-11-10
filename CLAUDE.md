@@ -108,7 +108,7 @@ Site discovery:
 
 ```yaml
 server_url: https://monitor.company.tm
-token_file: /etc/copan/token
+token_file: /var/lib/copan/token
 sites:
   - domain: shop.company.tm
     path: /var/www/shop-front

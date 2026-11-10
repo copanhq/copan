@@ -17,7 +17,7 @@ import (
 
 const (
 	DefaultPath      = "/etc/copan/agent.yaml"
-	DefaultTokenFile = "/etc/copan/token"
+	DefaultTokenFile = "/var/lib/copan/token" // written by the agent on enrollment: must be in its state dir, not /etc
 	DefaultQueueDir  = "/var/lib/copan/queue"
 )
 
