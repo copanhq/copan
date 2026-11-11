@@ -237,6 +237,51 @@ func (q *Queries) DeliveriesForAlerts(ctx context.Context, alertIds []int64) ([]
 	return items, nil
 }
 
+const deployChangesFor = `-- name: DeployChangesFor :many
+SELECT dc.deploy_id, dc.change, p.ecosystem, p.name, p.version, dc.direct, dc.dev
+FROM deploy_changes dc JOIN packages p ON p.id = dc.package_id
+WHERE dc.deploy_id = ANY ($1::bigint[])
+ORDER BY dc.deploy_id, p.ecosystem, p.name, p.version
+`
+
+type DeployChangesForRow struct {
+	DeployID  int64  `json:"deploy_id"`
+	Change    string `json:"change"`
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Direct    bool   `json:"direct"`
+	Dev       bool   `json:"dev"`
+}
+
+func (q *Queries) DeployChangesFor(ctx context.Context, deployIds []int64) ([]DeployChangesForRow, error) {
+	rows, err := q.db.Query(ctx, deployChangesFor, deployIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeployChangesForRow{}
+	for rows.Next() {
+		var i DeployChangesForRow
+		if err := rows.Scan(
+			&i.DeployID,
+			&i.Change,
+			&i.Ecosystem,
+			&i.Name,
+			&i.Version,
+			&i.Direct,
+			&i.Dev,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const fleetLatestMetrics = `-- name: FleetLatestMetrics :many
 SELECT DISTINCT ON (server_id, name, tag) server_id, name, tag, value
 FROM metrics
@@ -577,6 +622,55 @@ func (q *Queries) ServersOverview(ctx context.Context) ([]ServersOverviewRow, er
 			&i.Sites,
 			&i.Critical,
 			&i.Warning,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const siteDeploys = `-- name: SiteDeploys :many
+SELECT d.id, d.detected_at, d.old_hash, d.new_hash FROM deploys d
+WHERE d.site_id = $1
+  AND ($2::bigint = 0 OR (d.detected_at, d.id) <
+       (SELECT b.detected_at, b.id FROM deploys b WHERE b.id = $2 AND b.site_id = $1))
+ORDER BY d.detected_at DESC, d.id DESC
+LIMIT $3
+`
+
+type SiteDeploysParams struct {
+	SiteID   int64 `json:"site_id"`
+	BeforeID int64 `json:"before_id"`
+	Lim      int32 `json:"lim"`
+}
+
+type SiteDeploysRow struct {
+	ID         int64     `json:"id"`
+	DetectedAt time.Time `json:"detected_at"`
+	OldHash    string    `json:"old_hash"`
+	NewHash    string    `json:"new_hash"`
+}
+
+// A page of a site's deploys, newest first; @before_id (0 = from the newest)
+// is the last deploy of the previous page.
+func (q *Queries) SiteDeploys(ctx context.Context, arg SiteDeploysParams) ([]SiteDeploysRow, error) {
+	rows, err := q.db.Query(ctx, siteDeploys, arg.SiteID, arg.BeforeID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SiteDeploysRow{}
+	for rows.Next() {
+		var i SiteDeploysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DetectedAt,
+			&i.OldHash,
+			&i.NewHash,
 		); err != nil {
 			return nil, err
 		}

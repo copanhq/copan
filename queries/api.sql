@@ -79,3 +79,19 @@ SELECT DISTINCT ON (server_id, name, tag) server_id, name, tag, value
 FROM metrics
 WHERE time > now() - interval '10 minutes' AND name IN ('cpu.usage_pct', 'mem.used_pct', 'disk.used_pct', 'load.1', 'cpu.cores')
 ORDER BY server_id, name, tag, time DESC;
+
+-- name: SiteDeploys :many
+-- A page of a site's deploys, newest first; @before_id (0 = from the newest)
+-- is the last deploy of the previous page.
+SELECT d.id, d.detected_at, d.old_hash, d.new_hash FROM deploys d
+WHERE d.site_id = @site_id
+  AND (@before_id::bigint = 0 OR (d.detected_at, d.id) <
+       (SELECT b.detected_at, b.id FROM deploys b WHERE b.id = @before_id AND b.site_id = @site_id))
+ORDER BY d.detected_at DESC, d.id DESC
+LIMIT @lim;
+
+-- name: DeployChangesFor :many
+SELECT dc.deploy_id, dc.change, p.ecosystem, p.name, p.version, dc.direct, dc.dev
+FROM deploy_changes dc JOIN packages p ON p.id = dc.package_id
+WHERE dc.deploy_id = ANY (@deploy_ids::bigint[])
+ORDER BY dc.deploy_id, p.ecosystem, p.name, p.version;

@@ -180,12 +180,27 @@ export interface SitePackage {
   dev: boolean;
   vulns: number;
 }
+/** One package in a deploy: from is empty when added, to when removed. */
+export interface PackageChange {
+  ecosystem: string;
+  name: string;
+  from?: string;
+  to?: string;
+  direct: boolean;
+  dev: boolean;
+}
 export interface Deploy {
   id: number;
-  site_id: number;
   detected_at: string;
   old_hash: string;
   new_hash: string;
+  bumped: PackageChange[];
+  added: PackageChange[];
+  removed: PackageChange[];
+}
+export interface DeployPage {
+  deploys: Deploy[];
+  next_before: number | null;
 }
 export interface SiteDetail {
   site: SiteRow;
@@ -202,7 +217,6 @@ export interface SiteDetail {
   dns: DNSView[];
   packages: SitePackage[];
   vulns: SiteVuln[];
-  deploys: Deploy[];
   eol: EOLComponent[];
 }
 

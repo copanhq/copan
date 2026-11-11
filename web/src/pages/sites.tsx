@@ -6,6 +6,7 @@ import { ExternalLink, Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { TimeChart } from "@/components/charts";
+import { DeploysCard } from "@/components/deploys";
 import { DNSCard } from "@/components/dns";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { CheckBadge, EOLBadge, SeverityBadge } from "@/components/status";
@@ -133,7 +134,7 @@ export function SitePage() {
   const [pkgFilter, setPkgFilter] = useState("");
   if (q.isPending) return <Loading rows={8} />;
   if (q.isError) return <ErrorBox error={q.error} />;
-  const { site: s, checks, dns, packages, vulns, deploys, eol, detail, gone_at } = q.data;
+  const { site: s, checks, dns, packages, vulns, eol, detail, gone_at } = q.data;
   const uptime = checks.find((c) => c.type === "uptime");
   const f = pkgFilter.trim().toLowerCase();
   const shownPkgs = packages.filter((p) => !f || p.name.toLowerCase().includes(f)).sort((a, b) => b.vulns - a.vulns || Number(b.direct) - Number(a.direct) || a.name.localeCompare(b.name));
@@ -338,10 +339,6 @@ export function SitePage() {
               <div className="text-xs text-muted-foreground">Last inventory</div>
               {dateTime(s.seen_at)}
             </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Deploys detected</div>
-              {deploys.length === 0 ? "none yet" : deploys.slice(-5).reverse().map((d) => <div key={d.id}>{dateTime(d.detected_at)}</div>)}
-            </div>
             {detail.warnings && detail.warnings.length > 0 && (
               <div className="rounded-lg bg-muted p-2 text-xs text-muted-foreground">
                 {detail.warnings.map((w) => (
@@ -352,6 +349,8 @@ export function SitePage() {
           </CardContent>
         </Card>
       </div>
+
+      <DeploysCard siteId={id!} />
     </>
   );
 }

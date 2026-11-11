@@ -516,11 +516,6 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 	for i, p := range pkgs {
 		pv[i] = pkgView{p.Ecosystem, p.Name, p.Version, p.Direct, p.Dev, vulnCount[p.Name+"@"+p.Version]}
 	}
-	deploys, err := a.q.ListDeploys(ctx, id)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
 	var rt map[string]string
 	json.Unmarshal(s.Runtime, &rt)
 	cat, err := vulns.LoadCatalog(ctx, a.q)
@@ -540,7 +535,6 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 		"dns":      dnsv,
 		"packages": pv,
 		"vulns":    nonNilSlice(vs),
-		"deploys":  deploys,
 		"eol":      eolViews(eol),
 	})
 }

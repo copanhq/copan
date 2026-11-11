@@ -351,6 +351,85 @@ func TestReadAPI(t *testing.T) {
 	}
 }
 
+func TestSiteDeploys(t *testing.T) {
+	e := setup(t)
+	_, site := seedFleet(e)
+	c := e.client().login("viewer@example.com")
+	ctx := context.Background()
+
+	var ids [3]int64
+	for i := range ids {
+		e.pool.QueryRow(ctx, `INSERT INTO deploys (site_id, detected_at, old_hash, new_hash) VALUES ($1, $2, $3, $4) RETURNING id`,
+			site, time.Now().Add(time.Duration(i-3)*time.Hour), fmt.Sprint("h", i), fmt.Sprint("h", i+1)).Scan(&ids[i])
+	}
+	pkg := func(eco, name, version string) {
+		e.exec(`INSERT INTO packages (purl, ecosystem, name, version) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+			"pkg:"+eco+"/"+name+"@"+version, eco, name, version)
+	}
+	change := func(deploy int64, eco, name, version, kind string, direct bool) {
+		pkg(eco, name, version)
+		e.exec(`INSERT INTO deploy_changes (deploy_id, package_id, change, direct, dev)
+			SELECT $1, id, $2, $3, false FROM packages WHERE purl = $4`, deploy, kind, direct, "pkg:"+eco+"/"+name+"@"+version)
+	}
+	newest := ids[2]
+	change(newest, "composer", "laravel/framework", "8.83.27", "removed", true)
+	change(newest, "composer", "laravel/framework", "8.83.28", "added", true)
+	change(newest, "composer", "guzzlehttp/guzzle", "7.8.0", "removed", false)
+	change(newest, "composer", "symfony/console", "7.1.0", "added", false)
+	// Two versions side by side before and after: not paired.
+	change(newest, "npm", "lodash", "3.10.1", "removed", false)
+	change(newest, "npm", "lodash", "4.17.20", "removed", false)
+	change(newest, "npm", "lodash", "3.10.2", "added", false)
+	change(newest, "npm", "lodash", "4.17.21", "added", false)
+
+	type page struct {
+		Deploys    []deployView
+		NextBefore *int64 `json:"next_before"`
+	}
+	var p1 page
+	c.get(fmt.Sprintf("/sites/%d/deploys?limit=2", site), &p1)
+	if len(p1.Deploys) != 2 || p1.Deploys[0].ID != newest || p1.Deploys[1].ID != ids[1] || p1.NextBefore == nil || *p1.NextBefore != ids[1] {
+		t.Fatalf("page 1 = %+v", p1)
+	}
+	d := p1.Deploys[0]
+	str := func(cs []pkgChange) []string {
+		out := []string{}
+		for _, c := range cs {
+			out = append(out, fmt.Sprintf("%s %s %s>%s %t", c.Ecosystem, c.Name, c.From, c.To, c.Direct))
+		}
+		return out
+	}
+	if got, want := str(d.Bumped), []string{"composer laravel/framework 8.83.27>8.83.28 true"}; !slices.Equal(got, want) {
+		t.Errorf("bumped = %q, want %q", got, want)
+	}
+	if got, want := str(d.Added), []string{"composer symfony/console >7.1.0 false", "npm lodash >3.10.2 false", "npm lodash >4.17.21 false"}; !slices.Equal(got, want) {
+		t.Errorf("added = %q, want %q", got, want)
+	}
+	if got, want := str(d.Removed), []string{"composer guzzlehttp/guzzle 7.8.0> false", "npm lodash 3.10.1> false", "npm lodash 4.17.20> false"}; !slices.Equal(got, want) {
+		t.Errorf("removed = %q, want %q", got, want)
+	}
+	if o := p1.Deploys[1]; o.OldHash != "h1" || o.NewHash != "h2" || len(o.Bumped)+len(o.Added)+len(o.Removed) != 0 || o.Bumped == nil {
+		t.Errorf("deploy without changes = %+v (lists must be empty, not null)", o)
+	}
+
+	var p2 page
+	c.get(fmt.Sprintf("/sites/%d/deploys?limit=2&before=%d", site, *p1.NextBefore), &p2)
+	if len(p2.Deploys) != 1 || p2.Deploys[0].ID != ids[0] || p2.NextBefore != nil {
+		t.Errorf("page 2 = %+v", p2)
+	}
+
+	for path, want := range map[string]int{
+		"/sites/99999/deploys":                           404,
+		fmt.Sprintf("/sites/%d/deploys?limit=0", site):   400,
+		fmt.Sprintf("/sites/%d/deploys?limit=101", site): 400,
+		fmt.Sprintf("/sites/%d/deploys?before=x", site):  400,
+	} {
+		if code, body := c.do("GET", path, nil); code != want {
+			t.Errorf("GET %s: %d %s, want %d", path, code, body, want)
+		}
+	}
+}
+
 func TestEnrollAndDeleteServer(t *testing.T) {
 	e := setup(t)
 	c := e.client().login("admin@example.com")
