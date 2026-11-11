@@ -184,6 +184,19 @@ type SitePackage struct {
 	Dev       bool  `json:"dev"`
 }
 
+type SiteVuln struct {
+	ID          int64       `json:"id"`
+	SiteID      int64       `json:"site_id"`
+	VulnID      string      `json:"vuln_id"`
+	PackageID   int64       `json:"package_id"`
+	Direct      bool        `json:"direct"`
+	Dev         bool        `json:"dev"`
+	OpenedAt    time.Time   `json:"opened_at"`
+	ClosedAt    *time.Time  `json:"closed_at"`
+	CloseReason pgtype.Text `json:"close_reason"`
+	Backfilled  bool        `json:"backfilled"`
+}
+
 type User struct {
 	ID           int64      `json:"id"`
 	Email        string     `json:"email"`

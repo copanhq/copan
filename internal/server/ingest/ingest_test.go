@@ -139,6 +139,13 @@ func (h *harness) report(c *sender.Client, envs ...*agentv1.Envelope) *agentv1.R
 	return resp
 }
 
+func (h *harness) exec(sql string, args ...any) {
+	h.t.Helper()
+	if _, err := h.pool.Exec(context.Background(), sql, args...); err != nil {
+		h.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
 func (h *harness) count(sql string, args ...any) int {
 	h.t.Helper()
 	var n int
@@ -417,6 +424,107 @@ func TestDeployChanges(t *testing.T) {
 	}
 	if n := h.count("SELECT count(*) FROM deploy_changes"); n != 0 {
 		t.Errorf("deploy_changes rows after server delete = %d", n)
+	}
+}
+
+// timeline renders a site's site_vulns rows as
+// "VULN name@version open|reason +Nh[ dev]", times as hours after t0.
+func (h *harness) timeline(siteID int64) []string {
+	h.t.Helper()
+	rows, err := h.q.ListSiteVulnRows(context.Background(), siteID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	hours := func(at time.Time) string { return fmt.Sprintf("+%gh", at.Sub(t0).Hours()) }
+	out := []string{}
+	for _, r := range rows {
+		s := fmt.Sprintf("%s %s@%s %s", r.VulnID, r.Name, r.Version, hours(r.OpenedAt))
+		if r.ClosedAt != nil {
+			s += fmt.Sprintf("-%s %s", hours(*r.ClosedAt), r.CloseReason.String)
+		} else {
+			s += " open"
+		}
+		if r.Dev {
+			s += " dev"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestVulnTimeline(t *testing.T) {
+	h := newHarness(t)
+	c, id := h.enrolled("web-01")
+	ctx := context.Background()
+	at := func(hours int) time.Time { return t0.Add(time.Duration(hours) * time.Hour) }
+	api := func(pkgs ...*agentv1.Package) *agentv1.Site {
+		s := siteWith("sha256:x", pkgs...)
+		s.Path, s.Domains = "/var/www/api", []string{"api.example.com"}
+		return s
+	}
+	laravel11 := composer("laravel/framework", "11.0.0", true, false)
+	laravel111 := composer("laravel/framework", "11.1.0", true, false)
+	guzzle := composer("guzzlehttp/guzzle", "7.8.0", false, false)
+	phpunit := composer("phpunit/phpunit", "10.5.0", true, true)
+
+	h.report(c, invEnv(at(0), siteWith("sha256:a", laravel11, guzzle, phpunit), api(laravel11)))
+	sites, _ := h.q.ListSites(ctx, id)
+	shopID, apiID := sites[1].ID, sites[0].ID // ordered by key
+	if n := h.count("SELECT count(*) FROM site_vulns"); n != 0 {
+		t.Fatalf("site_vulns before any advisory: %d", n)
+	}
+
+	// The OSV sync finds advisories. The next inventory, though nothing in
+	// it changed, opens them.
+	h.exec(`INSERT INTO packages (purl, ecosystem, name, version)
+		VALUES ('pkg:composer/laravel/framework@11.1.0', 'composer', 'laravel/framework', '11.1.0')`)
+	h.exec(`INSERT INTO vulns (id, severity, fetched_at) VALUES ('V1', 'critical', now()), ('V2', 'high', now()), ('V3', 'high', now()), ('V4', 'low', now())`)
+	h.exec(`INSERT INTO package_vulns (package_id, vuln_id)
+		SELECT p.id, v.vuln FROM packages p JOIN (VALUES
+			('laravel/framework', '11.0.0', 'V1'), ('laravel/framework', '11.1.0', 'V1'),
+			('laravel/framework', '11.0.0', 'V2'), ('guzzlehttp/guzzle', '7.8.0', 'V3'),
+			('phpunit/phpunit', '10.5.0', 'V4')) AS v(name, version, vuln)
+		ON p.name = v.name AND p.version = v.version`)
+	h.report(c, invEnv(at(1), siteWith("sha256:a", laravel11, guzzle, phpunit), api(laravel11)))
+
+	// Deploy: laravel bumped to a version still affected by V1, guzzle
+	// removed. Then a retry and a late, stale inventory: no effect.
+	deploy := invEnv(at(2), siteWith("sha256:b", laravel111, phpunit), api(laravel11))
+	h.report(c, deploy)
+	h.report(c, deploy)
+	h.report(c, invEnv(at(1).Add(30*time.Minute), siteWith("sha256:a", laravel11, guzzle, phpunit), api(laravel11)))
+
+	// V4 is withdrawn; the api site leaves the inventory, then comes back.
+	h.exec(`UPDATE vulns SET withdrawn_at = now() WHERE id = 'V4'`)
+	h.report(c, invEnv(at(3), siteWith("sha256:b", laravel111, phpunit)))
+	h.report(c, invEnv(at(4), siteWith("sha256:b", laravel111, phpunit), api(laravel11)))
+
+	want := []string{
+		"V1 laravel/framework@11.0.0 +1h-+2h upgraded",
+		"V2 laravel/framework@11.0.0 +1h-+2h upgraded",
+		"V3 guzzlehttp/guzzle@7.8.0 +1h-+2h removed",
+		"V4 phpunit/phpunit@10.5.0 +1h-+3h withdrawn dev",
+		"V1 laravel/framework@11.1.0 +2h open",
+	}
+	if got := h.timeline(shopID); !slices.Equal(got, want) {
+		t.Errorf("shop timeline:\n got %q\nwant %q", got, want)
+	}
+	want = []string{
+		"V1 laravel/framework@11.0.0 +1h-+3h site_gone",
+		"V2 laravel/framework@11.0.0 +1h-+3h site_gone",
+		"V1 laravel/framework@11.0.0 +4h open",
+		"V2 laravel/framework@11.0.0 +4h open",
+	}
+	if got := h.timeline(apiID); !slices.Equal(got, want) {
+		t.Errorf("api timeline:\n got %q\nwant %q", got, want)
+	}
+
+	// An inventory stamped before a row was opened (the agent's clock is
+	// behind the server's) closes it at its opening time, not before.
+	h.exec(`UPDATE site_vulns SET opened_at = $1 WHERE site_id = $2 AND closed_at IS NULL`, at(10), apiID)
+	h.report(c, invEnv(at(5), siteWith("sha256:b", laravel111, phpunit)))
+	if n := h.count(`SELECT count(*) FROM site_vulns WHERE site_id = $1 AND closed_at = $2 AND close_reason = 'site_gone'`, apiID, at(10)); n != 2 {
+		t.Errorf("rows closed at their opening time = %d, want 2", n)
 	}
 }
 

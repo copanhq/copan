@@ -30,6 +30,7 @@ import (
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
 	"github.com/copanhq/copan/gen/copan/agent/v1/agentv1connect"
 	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/vulns"
 )
 
 // An agent clock this far ahead is wrong; its timestamps are clamped to now
@@ -246,7 +247,12 @@ func storeInventory(ctx context.Context, q *db.Queries, serverID int64, at time.
 		}
 	}
 
-	_, err = q.MarkSitesGone(ctx, db.MarkSitesGoneParams{ServerID: serverID, At: &at, Keep: keep})
+	if _, err = q.MarkSitesGone(ctx, db.MarkSitesGoneParams{ServerID: serverID, At: &at, Keep: keep}); err != nil {
+		return err
+	}
+	// Whole server, not only changed lock files: sites that left or came
+	// back change exposure too. A few set-based statements per inventory.
+	_, _, err = vulns.Reconcile(ctx, q, serverID, at)
 	return err
 }
 
