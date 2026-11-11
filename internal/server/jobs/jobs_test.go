@@ -154,10 +154,13 @@ func TestPipeline(t *testing.T) {
 	if len(siteDown) != 1 || siteDown[0].State != "resolved" {
 		t.Fatalf("site_down alerts = %+v", siteDown)
 	}
-	dels, _ := q.ListDeliveries(ctx, siteDown[0].ID)
-	if len(dels) != 2 || dels[0].Status != "sent" || dels[1].Status != "sent" {
-		t.Errorf("deliveries = %+v", dels)
-	}
+	// The worker marks a delivery sent only after Telegram has answered, so the
+	// message can arrive a moment before the row changes: wait for the row.
+	var dels []db.AlertDelivery
+	waitFor(t, "both deliveries marked sent", 10*time.Second, func() bool {
+		dels, _ = q.ListDeliveries(ctx, siteDown[0].ID)
+		return len(dels) == 2 && dels[0].Status == "sent" && dels[1].Status == "sent"
+	})
 	cs, _ := q.ListActiveChecks(ctx)
 	var types []string
 	for _, c := range cs {
