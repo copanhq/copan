@@ -1,0 +1,18 @@
+{
+  "name": "lock-sample",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@sindresorhus/is": "4.6.0",
+    "debug": "2.6.9",
+    "has-flag": "4.0.0",
+    "lp": "npm:left-pad@1.3.0",
+    "ms": "2.1.3",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "chalk": "4.1.2",
+    "typescript": "5.9.3"
+  }
+}

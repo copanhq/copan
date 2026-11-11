@@ -2,9 +2,14 @@
 // and turns them into packages with PURLs (https://github.com/package-url/purl-spec),
 // the identifiers OSV.dev is queried with.
 //
-// Supported: composer.lock (+ composer.json), package-lock.json v1/v2/v3
-// (+ package.json), requirements.txt. Other lock files are detected and
-// reported as not parsed yet.
+// Supported:
+//
+//	PHP:    composer.lock (+ composer.json)
+//	npm:    package-lock.json v1-v3, pnpm-lock.yaml v5-v9, yarn.lock (Yarn 1 and 2+),
+//	        bun.lock (+ package.json)
+//	Python: requirements.txt, poetry.lock, uv.lock (+ pyproject.toml)
+//
+// bun.lockb (binary) and Pipfile.lock are detected and reported as not parsed.
 package lockfile
 
 import (
@@ -55,11 +60,20 @@ type parser struct {
 var parsers = []parser{
 	{"composer.lock", parseComposer},
 	{"package-lock.json", parseNPM},
+	{"pnpm-lock.yaml", parsePNPM},
+	{"yarn.lock", parseYarn},
+	{"bun.lock", parseBun},
 	{"requirements.txt", parseRequirements},
+	{"poetry.lock", parsePoetry},
+	{"uv.lock", parseUV},
 }
 
-// Detected but not parsed yet: reported so the gap is visible in the dashboard.
-var unsupported = []string{"pnpm-lock.yaml", "yarn.lock", "bun.lock", "poetry.lock", "uv.lock", "Pipfile.lock"}
+// Detected but not parsed: reported so the gap is visible in the dashboard.
+// The hint is skipped when the file named in skipIf exists.
+var unsupported = []struct{ file, hint, skipIf string }{
+	{"bun.lockb", "binary format; run `bun install --save-text-lockfile` once to write bun.lock", "bun.lock"},
+	{"Pipfile.lock", "not parsed yet", ""},
+}
 
 // Scan reads every known lock file directly in dir (an absolute path inside
 // fsys). It never fails: unreadable or malformed files become warnings.
@@ -89,10 +103,11 @@ func Scan(fsys fs.FS, dir string) Result {
 		}
 		res.Packages = append(res.Packages, pkgs...)
 	}
-	for _, f := range unsupported {
-		if _, err := fs.Stat(fsys, toFS(path.Join(dir, f))); err == nil {
-			res.Warnings = append(res.Warnings, f+" found but not parsed yet; its packages are missing from the inventory")
+	for _, u := range unsupported {
+		if !exists(fsys, path.Join(dir, u.file)) || u.skipIf != "" && exists(fsys, path.Join(dir, u.skipIf)) {
+			continue
 		}
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s found but not parsed (%s); its packages are missing from the inventory", u.file, u.hint))
 	}
 
 	res.Hash = h.sum()
@@ -212,6 +227,11 @@ func readFile(fsys fs.FS, name string) ([]byte, error) {
 }
 
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+func exists(fsys fs.FS, name string) bool {
+	_, err := fs.Stat(fsys, toFS(name))
+	return err == nil
+}
 
 // toFS converts an absolute path to an fs.FS name: "/var/www" → "var/www".
 func toFS(name string) string {

@@ -103,18 +103,27 @@ func appendNPM(pkgs []Package, name, version string, direct, dev bool) []Package
 }
 
 func npmDirect(fsys fs.FS, dir string) (map[string]bool, error) {
+	pj, err := readPackageJSON(fsys, dir)
+	if err != nil {
+		return nil, err
+	}
+	return pj.directSet(), nil
+}
+
+// readPackageJSON reads the manifest next to a lock file.
+func readPackageJSON(fsys fs.FS, dir string) (npmEntry, error) {
+	var pj npmEntry
 	data, err := readFile(fsys, path.Join(dir, "package.json"))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, errors.New("missing")
+			return pj, errors.New("missing")
 		}
-		return nil, err
+		return pj, err
 	}
-	var pj npmEntry
 	if err := json.Unmarshal(data, &pj); err != nil {
-		return nil, fmt.Errorf("invalid JSON: %w", err)
+		return npmEntry{}, fmt.Errorf("invalid JSON: %w", err)
 	}
-	return pj.directSet(), nil
+	return pj, nil
 }
 
 func (e npmEntry) directSet() map[string]bool {

@@ -11,6 +11,7 @@ tool (
 
 require (
 	connectrpc.com/connect/v2 v2.0.2
+	github.com/BurntSushi/toml v1.6.0
 	github.com/alexedwards/scs/pgxstore v0.0.0-20251002162104-209de6e426de
 	github.com/alexedwards/scs/v2 v2.9.0
 	github.com/go-chi/chi/v5 v5.5.0

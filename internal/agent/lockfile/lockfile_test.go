@@ -225,12 +225,13 @@ func TestScanMixedAndUnsupported(t *testing.T) {
 		"/app/package-lock.json":    `{"lockfileVersion": 3, "packages": {"node_modules/vite": {"version": "5.4.11", "dev": true}}}`,
 		"/app/package.json":         `{"devDependencies": {"vite": "^5"}}`,
 		"/app/pnpm-lock.yaml":       "lockfileVersion: '9.0'\n",
+		"/app/Pipfile.lock":         "{}",
 		"/app/broken/composer.lock": `{"packages": [`,
 	})
 	res := Scan(fsys, "/app")
 	check(t, res, []string{"laravel/framework@12.0.1 +direct", "vite@5.4.11 +direct +dev"},
-		[]string{"pnpm-lock.yaml found but not parsed yet; its packages are missing from the inventory"})
-	if len(res.Files) != 2 {
+		[]string{"Pipfile.lock found but not parsed (not parsed yet); its packages are missing from the inventory"})
+	if len(res.Files) != 3 { // an empty pnpm lock still counts
 		t.Errorf("files = %v", res.Files)
 	}
 	if p, ok := Find(res.Packages, Composer, "laravel/framework"); !ok || p.Version != "12.0.1" {
@@ -287,7 +288,7 @@ func TestHashMatchesScan(t *testing.T) {
 // Regenerate: go test ./internal/agent/lockfile -run Golden -update
 func TestGolden(t *testing.T) {
 	var dirs []string
-	for _, pattern := range []string{"composer.lock", "package-lock.json", "requirements.txt"} {
+	for _, pattern := range []string{"composer.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "requirements.txt", "poetry.lock", "uv.lock"} {
 		m, _ := filepath.Glob("../testdata/web-*/*/*/*/" + pattern)
 		m2, _ := filepath.Glob("../testdata/web-*/*/*/*/*/*/" + pattern) // releases/N
 		m3, _ := filepath.Glob("../testdata/web-*/*/*/" + pattern)
