@@ -11,18 +11,42 @@ import (
 	"time"
 )
 
-const deleteSitePackages = `-- name: DeleteSitePackages :exec
+const deleteSitePackages = `-- name: DeleteSitePackages :many
 DELETE FROM site_packages WHERE site_id = $1
+RETURNING package_id, direct, dev
 `
 
-func (q *Queries) DeleteSitePackages(ctx context.Context, siteID int64) error {
-	_, err := q.db.Exec(ctx, deleteSitePackages, siteID)
-	return err
+type DeleteSitePackagesRow struct {
+	PackageID int64 `json:"package_id"`
+	Direct    bool  `json:"direct"`
+	Dev       bool  `json:"dev"`
 }
 
-const insertDeploy = `-- name: InsertDeploy :exec
+// Returns the removed rows: the previous set, for deploy_changes.
+func (q *Queries) DeleteSitePackages(ctx context.Context, siteID int64) ([]DeleteSitePackagesRow, error) {
+	rows, err := q.db.Query(ctx, deleteSitePackages, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteSitePackagesRow{}
+	for rows.Next() {
+		var i DeleteSitePackagesRow
+		if err := rows.Scan(&i.PackageID, &i.Direct, &i.Dev); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertDeploy = `-- name: InsertDeploy :one
 INSERT INTO deploys (site_id, detected_at, old_hash, new_hash)
 VALUES ($1, $2, $3, $4)
+RETURNING id
 `
 
 type InsertDeployParams struct {
@@ -32,12 +56,39 @@ type InsertDeployParams struct {
 	NewHash    string    `json:"new_hash"`
 }
 
-func (q *Queries) InsertDeploy(ctx context.Context, arg InsertDeployParams) error {
-	_, err := q.db.Exec(ctx, insertDeploy,
+func (q *Queries) InsertDeploy(ctx context.Context, arg InsertDeployParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertDeploy,
 		arg.SiteID,
 		arg.DetectedAt,
 		arg.OldHash,
 		arg.NewHash,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertDeployChanges = `-- name: InsertDeployChanges :exec
+INSERT INTO deploy_changes (deploy_id, package_id, change, direct, dev)
+SELECT $1::bigint, unnest($2::bigint[]), unnest($3::text[]),
+       unnest($4::boolean[]), unnest($5::boolean[])
+`
+
+type InsertDeployChangesParams struct {
+	DeployID   int64    `json:"deploy_id"`
+	PackageIds []int64  `json:"package_ids"`
+	Changes    []string `json:"changes"`
+	Direct     []bool   `json:"direct"`
+	Dev        []bool   `json:"dev"`
+}
+
+func (q *Queries) InsertDeployChanges(ctx context.Context, arg InsertDeployChangesParams) error {
+	_, err := q.db.Exec(ctx, insertDeployChanges,
+		arg.DeployID,
+		arg.PackageIds,
+		arg.Changes,
+		arg.Direct,
+		arg.Dev,
 	)
 	return err
 }
@@ -63,6 +114,53 @@ func (q *Queries) InsertSitePackages(ctx context.Context, arg InsertSitePackages
 		arg.Dev,
 	)
 	return err
+}
+
+const listDeployChanges = `-- name: ListDeployChanges :many
+SELECT dc.deploy_id, dc.change, p.purl, p.ecosystem, p.name, p.version, dc.direct, dc.dev
+FROM deploy_changes dc JOIN packages p ON p.id = dc.package_id
+WHERE dc.deploy_id = $1
+ORDER BY p.ecosystem, p.name, dc.change DESC, p.version
+`
+
+type ListDeployChangesRow struct {
+	DeployID  int64  `json:"deploy_id"`
+	Change    string `json:"change"`
+	Purl      string `json:"purl"`
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Direct    bool   `json:"direct"`
+	Dev       bool   `json:"dev"`
+}
+
+func (q *Queries) ListDeployChanges(ctx context.Context, deployID int64) ([]ListDeployChangesRow, error) {
+	rows, err := q.db.Query(ctx, listDeployChanges, deployID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeployChangesRow{}
+	for rows.Next() {
+		var i ListDeployChangesRow
+		if err := rows.Scan(
+			&i.DeployID,
+			&i.Change,
+			&i.Purl,
+			&i.Ecosystem,
+			&i.Name,
+			&i.Version,
+			&i.Direct,
+			&i.Dev,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDeploys = `-- name: ListDeploys :many

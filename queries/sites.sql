@@ -40,17 +40,25 @@ SELECT unnest(@purls::text[]), unnest(@ecosystems::text[]), unnest(@names::text[
 ON CONFLICT (purl) DO UPDATE SET purl = excluded.purl
 RETURNING id, purl;
 
--- name: DeleteSitePackages :exec
-DELETE FROM site_packages WHERE site_id = @site_id;
+-- name: DeleteSitePackages :many
+-- Returns the removed rows: the previous set, for deploy_changes.
+DELETE FROM site_packages WHERE site_id = @site_id
+RETURNING package_id, direct, dev;
 
 -- name: InsertSitePackages :exec
 INSERT INTO site_packages (site_id, package_id, direct, dev)
 SELECT @site_id::bigint, unnest(@package_ids::bigint[]), unnest(@direct::boolean[]), unnest(@dev::boolean[])
 ON CONFLICT DO NOTHING;
 
--- name: InsertDeploy :exec
+-- name: InsertDeploy :one
 INSERT INTO deploys (site_id, detected_at, old_hash, new_hash)
-VALUES (@site_id, @detected_at, @old_hash, @new_hash);
+VALUES (@site_id, @detected_at, @old_hash, @new_hash)
+RETURNING id;
+
+-- name: InsertDeployChanges :exec
+INSERT INTO deploy_changes (deploy_id, package_id, change, direct, dev)
+SELECT @deploy_id::bigint, unnest(@package_ids::bigint[]), unnest(@changes::text[]),
+       unnest(@direct::boolean[]), unnest(@dev::boolean[]);
 
 -- name: ListSites :many
 SELECT * FROM sites WHERE server_id = @server_id ORDER BY key;
@@ -63,3 +71,9 @@ ORDER BY p.purl;
 
 -- name: ListDeploys :many
 SELECT * FROM deploys WHERE site_id = @site_id ORDER BY detected_at;
+
+-- name: ListDeployChanges :many
+SELECT dc.deploy_id, dc.change, p.purl, p.ecosystem, p.name, p.version, dc.direct, dc.dev
+FROM deploy_changes dc JOIN packages p ON p.id = dc.package_id
+WHERE dc.deploy_id = @deploy_id
+ORDER BY p.ecosystem, p.name, dc.change DESC, p.version;

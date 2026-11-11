@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -312,6 +313,110 @@ func TestInventoryLifecycle(t *testing.T) {
 	// Packages are shared rows across sites/servers: one row per PURL.
 	if n := h.count("SELECT count(*) FROM packages"); n != 3 {
 		t.Errorf("package rows = %d, want 3 distinct PURLs", n)
+	}
+}
+
+func composer(name, version string, direct, dev bool) *agentv1.Package {
+	return &agentv1.Package{Ecosystem: agentv1.Ecosystem_ECOSYSTEM_COMPOSER, Name: name, Version: version,
+		Purl: "pkg:composer/" + name + "@" + version, Direct: direct, Dev: dev}
+}
+
+func siteWith(lock string, pkgs ...*agentv1.Package) *agentv1.Site {
+	s := shop(lock)
+	s.Packages = pkgs
+	return s
+}
+
+// changes renders a deploy's rows as "added composer/name@version direct dev".
+func (h *harness) changes(deployID int64) []string {
+	h.t.Helper()
+	rows, err := h.q.ListDeployChanges(context.Background(), deployID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	out := []string{}
+	for _, r := range rows {
+		out = append(out, fmt.Sprintf("%s %s/%s@%s %t %t", r.Change, r.Ecosystem, r.Name, r.Version, r.Direct, r.Dev))
+	}
+	return out
+}
+
+func TestDeployChanges(t *testing.T) {
+	h := newHarness(t)
+	c, id := h.enrolled("web-01")
+	ctx := context.Background()
+
+	h.report(c, invEnv(t0, siteWith("sha256:a",
+		composer("laravel/framework", "11.0.0", true, false),
+		composer("guzzlehttp/guzzle", "7.8.0", false, false),
+		composer("phpunit/phpunit", "10.5.0", true, true),
+		composer("monolog/monolog", "3.5.0", false, false),
+	)))
+	sites, _ := h.q.ListSites(ctx, id)
+	siteID := sites[0].ID
+	if n := h.count("SELECT count(*) FROM deploy_changes"); n != 0 {
+		t.Fatalf("first inventory recorded %d changes", n)
+	}
+
+	// Bump, removal, addition, and a flags-only change (phpunit) that is not one.
+	deploy := invEnv(t0.Add(time.Hour), siteWith("sha256:b",
+		composer("laravel/framework", "11.1.0", true, false),
+		composer("phpunit/phpunit", "10.5.0", false, true),
+		composer("monolog/monolog", "3.5.0", false, false),
+		composer("symfony/console", "7.1.0", false, false),
+	))
+	h.report(c, deploy)
+	// The agent retries (already ingested), and a stale inventory arrives late.
+	h.report(c, deploy)
+	h.report(c, invEnv(t0.Add(30*time.Minute), siteWith("sha256:a")))
+
+	deploys, _ := h.q.ListDeploys(ctx, siteID)
+	if len(deploys) != 1 {
+		t.Fatalf("deploys = %+v", deploys)
+	}
+	want := []string{
+		"removed composer/guzzlehttp/guzzle@7.8.0 false false",
+		"removed composer/laravel/framework@11.0.0 true false",
+		"added composer/laravel/framework@11.1.0 true false",
+		"added composer/symfony/console@7.1.0 false false",
+	}
+	if got := h.changes(deploys[0].ID); !slices.Equal(got, want) {
+		t.Errorf("changes:\n got %q\nwant %q", got, want)
+	}
+
+	// Every package gone (the lock file now lists nothing): all removed,
+	// with the flags they had on the site.
+	h.report(c, invEnv(t0.Add(2*time.Hour), siteWith("sha256:c")))
+	deploys, _ = h.q.ListDeploys(ctx, siteID)
+	if len(deploys) != 2 {
+		t.Fatalf("deploys = %+v", deploys)
+	}
+	want = []string{
+		"removed composer/laravel/framework@11.1.0 true false",
+		"removed composer/monolog/monolog@3.5.0 false false",
+		"removed composer/phpunit/phpunit@10.5.0 false true",
+		"removed composer/symfony/console@7.1.0 false false",
+	}
+	if got := h.changes(deploys[1].ID); !slices.Equal(got, want) {
+		t.Errorf("changes after emptying:\n got %q\nwant %q", got, want)
+	}
+
+	// The lock hash vanishes and comes back: not deploys, so nothing recorded.
+	h.report(c, invEnv(t0.Add(3*time.Hour), siteWith("")))
+	h.report(c, invEnv(t0.Add(4*time.Hour), siteWith("sha256:d", composer("laravel/framework", "11.2.0", true, false))))
+	if d, _ := h.q.ListDeploys(ctx, siteID); len(d) != 2 {
+		t.Errorf("deploys after the hash vanished = %d, want 2", len(d))
+	}
+	if n := h.count("SELECT count(*) FROM deploy_changes"); n != 8 {
+		t.Errorf("deploy_changes rows = %d, want 8", n)
+	}
+
+	// Deleting the server cascades through sites and deploys.
+	if _, err := h.pool.Exec(ctx, "DELETE FROM servers WHERE id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count("SELECT count(*) FROM deploy_changes"); n != 0 {
+		t.Errorf("deploy_changes rows after server delete = %d", n)
 	}
 }
 

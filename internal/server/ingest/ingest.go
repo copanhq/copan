@@ -233,15 +233,16 @@ func storeInventory(ctx context.Context, q *db.Queries, serverID int64, at time.
 		if had && old.LockHash == site.GetLockHash() {
 			continue // dependencies unchanged: skip the heaviest write
 		}
-		if err := replacePackages(ctx, q, siteID, site.GetPackages()); err != nil {
-			return err
-		}
+		var deployID int64 // 0: not a deploy (new site, or a lock hash appeared or vanished)
 		if had && old.LockHash != "" && site.GetLockHash() != "" {
-			if err := q.InsertDeploy(ctx, db.InsertDeployParams{
+			if deployID, err = q.InsertDeploy(ctx, db.InsertDeployParams{
 				SiteID: siteID, DetectedAt: at, OldHash: old.LockHash, NewHash: site.GetLockHash(),
 			}); err != nil {
 				return err
 			}
+		}
+		if err := replacePackages(ctx, q, siteID, deployID, site.GetPackages()); err != nil {
+			return err
 		}
 	}
 
@@ -249,13 +250,35 @@ func storeInventory(ctx context.Context, q *db.Queries, serverID int64, at time.
 	return err
 }
 
-func replacePackages(ctx context.Context, q *db.Queries, siteID int64, pkgs []*agentv1.Package) error {
-	if err := q.DeleteSitePackages(ctx, siteID); err != nil {
+// replacePackages swaps a site's package set. With a deployID it also
+// records the difference to the previous set in deploy_changes; the previous
+// set exists nowhere else once it is deleted.
+func replacePackages(ctx context.Context, q *db.Queries, siteID, deployID int64, pkgs []*agentv1.Package) error {
+	prev, err := q.DeleteSitePackages(ctx, siteID)
+	if err != nil {
 		return err
 	}
-	if len(pkgs) == 0 {
+	link, err := upsertPackages(ctx, q, siteID, pkgs)
+	if err != nil {
+		return err
+	}
+	if len(link.PackageIds) > 0 {
+		if err := q.InsertSitePackages(ctx, link); err != nil {
+			return err
+		}
+	}
+	if deployID == 0 {
 		return nil
 	}
+	if ch := packageChanges(deployID, prev, link); len(ch.PackageIds) > 0 {
+		return q.InsertDeployChanges(ctx, ch)
+	}
+	return nil
+}
+
+// upsertPackages stores the PURLs and returns the site_packages rows to link.
+func upsertPackages(ctx context.Context, q *db.Queries, siteID int64, pkgs []*agentv1.Package) (db.InsertSitePackagesParams, error) {
+	link := db.InsertSitePackagesParams{SiteID: siteID}
 	// One row per PURL: ON CONFLICT DO UPDATE fails if a statement touches a row twice.
 	type flags struct{ direct, dev bool }
 	seen := make(map[string]flags, len(pkgs))
@@ -275,18 +298,50 @@ func replacePackages(ctx context.Context, q *db.Queries, siteID int64, pkgs []*a
 		up.Names = append(up.Names, p.GetName())
 		up.Versions = append(up.Versions, p.GetVersion())
 	}
+	if len(up.Purls) == 0 {
+		return link, nil
+	}
 	rows, err := q.UpsertPackages(ctx, up)
 	if err != nil {
-		return err
+		return link, err
 	}
-	link := db.InsertSitePackagesParams{SiteID: siteID}
 	for _, r := range rows {
 		f := seen[r.Purl]
 		link.PackageIds = append(link.PackageIds, r.ID)
 		link.Direct = append(link.Direct, f.direct)
 		link.Dev = append(link.Dev, f.dev)
 	}
-	return q.InsertSitePackages(ctx, link)
+	return link, nil
+}
+
+// packageChanges diffs the previous and new package sets by package id
+// (one id per PURL, so a version bump is a removal plus an addition). A
+// package in both sets is unchanged even if its direct/dev flags moved.
+func packageChanges(deployID int64, prev []db.DeleteSitePackagesRow, cur db.InsertSitePackagesParams) db.InsertDeployChangesParams {
+	ch := db.InsertDeployChangesParams{DeployID: deployID}
+	add := func(id int64, change string, direct, dev bool) {
+		ch.PackageIds = append(ch.PackageIds, id)
+		ch.Changes = append(ch.Changes, change)
+		ch.Direct = append(ch.Direct, direct)
+		ch.Dev = append(ch.Dev, dev)
+	}
+	inCur := make(map[int64]bool, len(cur.PackageIds))
+	for _, id := range cur.PackageIds {
+		inCur[id] = true
+	}
+	inPrev := make(map[int64]bool, len(prev))
+	for _, p := range prev {
+		inPrev[p.PackageID] = true
+		if !inCur[p.PackageID] {
+			add(p.PackageID, "removed", p.Direct, p.Dev)
+		}
+	}
+	for i, id := range cur.PackageIds {
+		if !inPrev[id] {
+			add(id, "added", cur.Direct[i], cur.Dev[i])
+		}
+	}
+	return ch
 }
 
 // siteKey is a site's identity within a server; it must not change between

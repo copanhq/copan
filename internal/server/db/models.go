@@ -76,6 +76,14 @@ type Deploy struct {
 	NewHash    string    `json:"new_hash"`
 }
 
+type DeployChange struct {
+	DeployID  int64  `json:"deploy_id"`
+	PackageID int64  `json:"package_id"`
+	Change    string `json:"change"`
+	Direct    bool   `json:"direct"`
+	Dev       bool   `json:"dev"`
+}
+
 type DnsBaseline struct {
 	CheckID         int64           `json:"check_id"`
 	Records         json.RawMessage `json:"records"`
