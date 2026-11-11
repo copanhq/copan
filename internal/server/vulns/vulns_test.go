@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/copanhq/copan/internal/server/db"
@@ -269,6 +270,129 @@ func TestSync(t *testing.T) {
 	groups, _ = FleetVulns(ctx, q, FleetFilter{})
 	if len(groups) != 2 || groups[0].Sites[0].FixedIn[0] != "8.83.29" {
 		t.Errorf("after resync: %+v", groups)
+	}
+}
+
+// The sync updates site_vulns itself, in the same transaction: no inventory
+// is needed for a new or withdrawn advisory to show in the timeline.
+func TestSyncTimeline(t *testing.T) {
+	pool, _, _ := seedFleet(t)
+	f := &fakeOSV{
+		byPURL: map[string][]VulnRef{
+			laravelPURL: {{ID: "GHSA-crit", Modified: mod1}, {ID: "GHSA-low", Modified: mod1}},
+			guzzlePURL:  {{ID: "GHSA-high", Modified: mod1}},
+		},
+		records: map[string]string{
+			"GHSA-crit": record("GHSA-crit", "CRITICAL", "laravel/framework", "8.83.28", mod1),
+			"GHSA-low":  record("GHSA-low", "LOW", "laravel/framework", "9.0.0", mod1),
+			"GHSA-high": record("GHSA-high", "HIGH", "guzzlehttp/guzzle", "7.5.1", mod1),
+		},
+	}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	s := &Syncer{Pool: pool, OSV: &OSV{BaseURL: srv.URL, HTTP: srv.Client()}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ctx := context.Background()
+	timeline := func() []string {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT s.key, sv.vuln_id, sv.dev, coalesce(sv.close_reason, 'open')
+			FROM site_vulns sv JOIN sites s ON s.id = sv.site_id ORDER BY s.key, sv.vuln_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for rows.Next() {
+			var key, vuln, state string
+			var dev bool
+			rows.Scan(&key, &vuln, &dev, &state)
+			if dev {
+				state += " dev"
+			}
+			out = append(out, key+" "+vuln+" "+state)
+		}
+		return out
+	}
+
+	if _, err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The gone site's next@15.5.4 is not asked about, so it has no rows.
+	want := []string{
+		"/var/www/crm GHSA-crit open", "/var/www/crm GHSA-high open dev", "/var/www/crm GHSA-low open",
+		"/var/www/shop GHSA-crit open", "/var/www/shop GHSA-high open", "/var/www/shop GHSA-low open",
+	}
+	if got := timeline(); !slices.Equal(got, want) {
+		t.Errorf("after first sync:\n got %q\nwant %q", got, want)
+	}
+
+	// Next day: OSV stops listing GHSA-low for laravel and marks GHSA-crit
+	// withdrawn. Both close on both sites; guzzle's stays open.
+	mod2 := mod1.Add(24 * time.Hour)
+	f.byPURL[laravelPURL] = []VulnRef{{ID: "GHSA-crit", Modified: mod2}}
+	f.records["GHSA-crit"] = strings.Replace(record("GHSA-crit", "CRITICAL", "laravel/framework", "8.83.28", mod2),
+		`"modified"`, `"withdrawn": "2024-03-02T00:00:00Z", "modified"`, 1)
+	s.Recheck = time.Nanosecond
+	if _, err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{
+		"/var/www/crm GHSA-crit withdrawn", "/var/www/crm GHSA-high open dev", "/var/www/crm GHSA-low withdrawn",
+		"/var/www/shop GHSA-crit withdrawn", "/var/www/shop GHSA-high open", "/var/www/shop GHSA-low withdrawn",
+	}
+	if got := timeline(); !slices.Equal(got, want) {
+		t.Errorf("after withdrawal:\n got %q\nwant %q", got, want)
+	}
+}
+
+// Per-server reconciles run side by side; a fleet-wide one waits for them.
+func TestReconcileLock(t *testing.T) {
+	pool, _, _ := seedFleet(t)
+	ctx := context.Background()
+	begin := func() (pgx.Tx, *db.Queries) {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tx, db.New(tx)
+	}
+	txA, qa := begin()
+	defer txA.Rollback(ctx)
+	if _, _, err := Reconcile(ctx, qa, 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	txC, qc := begin()
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if _, _, err := Reconcile(cctx, qc, 2, time.Now()); err != nil {
+		t.Fatalf("second server's reconcile blocked by the first: %v", err)
+	}
+	txC.Commit(ctx)
+
+	done := make(chan error, 1)
+	go func() {
+		txB, qb := begin()
+		defer txB.Rollback(ctx)
+		_, _, err := Reconcile(ctx, qb, 0, time.Now())
+		if err == nil {
+			err = txB.Commit(ctx)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("fleet reconcile did not wait for a server's (err %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := txA.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("fleet reconcile still blocked after the server's committed")
 	}
 }
 

@@ -199,7 +199,12 @@ func (s *Syncer) syncBatch(ctx context.Context, q *db.Queries, pkgs []db.Package
 			}
 			checked = append(checked, p.ID)
 		}
-		return q.MarkPackagesChecked(ctx, db.MarkPackagesCheckedParams{Ids: checked, At: &now})
+		if err := q.MarkPackagesChecked(ctx, db.MarkPackagesCheckedParams{Ids: checked, At: &now}); err != nil {
+			return err
+		}
+		// Whole fleet: a withdrawn advisory affects packages outside this batch.
+		_, _, err := Reconcile(ctx, q, 0, now)
+		return err
 	})
 	return res, err
 }

@@ -2,6 +2,13 @@
 -- A row should be open while its site is live, the site has the package
 -- version, and OSV lists the vulnerability for it without withdrawing it.
 
+-- name: LockSiteVulnsShared :exec
+-- Transaction-scoped; see vulns.Reconcile.
+SELECT pg_advisory_xact_lock_shared(@key::bigint);
+
+-- name: LockSiteVulnsExclusive :exec
+SELECT pg_advisory_xact_lock(@key::bigint);
+
 -- name: CloseSiteVulns :execrows
 -- Close open rows that should no longer be open. closed_at never precedes
 -- opened_at: inventories carry the agent's clock, syncs the server's.

@@ -13,7 +13,6 @@ import (
 )
 
 const closeSiteVulns = `-- name: CloseSiteVulns :execrows
-
 UPDATE site_vulns sv SET
     closed_at = greatest($1::timestamptz, sv.opened_at),
     close_reason = CASE
@@ -40,9 +39,6 @@ type CloseSiteVulnsParams struct {
 	ServerID int64     `json:"server_id"`
 }
 
-// site_vulns reconciliation (vulns.Reconcile). @server_id 0 = every server.
-// A row should be open while its site is live, the site has the package
-// version, and OSV lists the vulnerability for it without withdrawing it.
 // Close open rows that should no longer be open. closed_at never precedes
 // opened_at: inventories carry the agent's clock, syncs the server's.
 func (q *Queries) CloseSiteVulns(ctx context.Context, arg CloseSiteVulnsParams) (int64, error) {
@@ -106,6 +102,29 @@ func (q *Queries) ListSiteVulnRows(ctx context.Context, siteID int64) ([]ListSit
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockSiteVulnsExclusive = `-- name: LockSiteVulnsExclusive :exec
+SELECT pg_advisory_xact_lock($1::bigint)
+`
+
+func (q *Queries) LockSiteVulnsExclusive(ctx context.Context, key int64) error {
+	_, err := q.db.Exec(ctx, lockSiteVulnsExclusive, key)
+	return err
+}
+
+const lockSiteVulnsShared = `-- name: LockSiteVulnsShared :exec
+
+SELECT pg_advisory_xact_lock_shared($1::bigint)
+`
+
+// site_vulns reconciliation (vulns.Reconcile). @server_id 0 = every server.
+// A row should be open while its site is live, the site has the package
+// version, and OSV lists the vulnerability for it without withdrawing it.
+// Transaction-scoped; see vulns.Reconcile.
+func (q *Queries) LockSiteVulnsShared(ctx context.Context, key int64) error {
+	_, err := q.db.Exec(ctx, lockSiteVulnsShared, key)
+	return err
 }
 
 const openSiteVulns = `-- name: OpenSiteVulns :execrows
