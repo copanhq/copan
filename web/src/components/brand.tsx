@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 import horizontal from "@/assets/copan-lockup-horizontal-color-on-dark.svg";
 import vertical from "@/assets/copan-lockup-vertical-color-on-dark.svg";
 

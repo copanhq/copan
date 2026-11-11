@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Thin JSON client for copan-server's /api. Same origin, cookie session.
 
 export class ApiError extends Error {

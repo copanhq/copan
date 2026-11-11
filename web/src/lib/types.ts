@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Shapes of copan-server's /api responses (internal/server/api).
 
 export type Role = "admin" | "viewer";

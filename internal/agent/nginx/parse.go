@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package nginx parses nginx configuration files into a directive tree.
 // It reads only; it never runs nginx and never fails on a single broken
 // included file (that becomes a Warning).

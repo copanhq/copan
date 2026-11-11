@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package ingest implements AgentService: agent enrollment and Report, which
 // stores metrics, host snapshots and inventories.
 //

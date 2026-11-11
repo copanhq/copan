@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package vulns finds known vulnerabilities in the fleet's packages (OSV.dev)
 // and end-of-life runtimes, frameworks and operating systems (endoflife.date).
 package vulns

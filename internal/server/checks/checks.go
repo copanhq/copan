@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package checks runs external checks from the server against every live
 // site domain: uptime (HTTP), SSL certificate validity and expiry, domain
 // registration expiry (RDAP, WHOIS fallback) and DNS records (dns.go).

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package metrics samples resource usage every 30 seconds: CPU, load,
 // memory, disks, network, processes. Rates (CPU %, bytes/s) come from the
 // difference to the previous sample, so the first sample has none.

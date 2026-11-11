@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package host collects what a server is: OS, kernel, CPU, memory, disks,
 // addresses and the state of the services sites depend on. It is inventory
 // (collected every few hours), not time series; see package metrics for that.

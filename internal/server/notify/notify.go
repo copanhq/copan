@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package notify delivers alert messages to channels an admin configures:
 // Telegram today; email, Slack, webhooks later.
 //

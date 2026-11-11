@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 export function pct(v: number | null | undefined, digits = 0): string {
   return v == null ? "—" : `${v.toFixed(digits)}%`;
 }

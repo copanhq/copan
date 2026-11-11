@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package alerts turns stored state (metrics, check results, host snapshots,
 // agent liveness) into alerts: rules find what's wrong now, the engine opens
 // an alert per new problem, resolves it when the problem is gone, and queues

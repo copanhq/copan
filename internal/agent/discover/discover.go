@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package discover turns nginx configuration plus the filesystem into a list
 // of sites: domains, application path, stack and runtime versions.
 //

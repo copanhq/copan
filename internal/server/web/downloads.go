@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package web serves what agents fetch over plain HTTP: the install script
 // and the agent binaries.
 package web

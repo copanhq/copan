@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package sender delivers queued envelopes to copan-server: it owns the
 // Connect client (TLS, auth, timeouts), enrollment and the retry loop.
 package sender

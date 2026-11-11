@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package lockfile reads dependency lock files in an application directory
 // and turns them into packages with PURLs (https://github.com/package-url/purl-spec),
 // the identifiers OSV.dev is queried with.

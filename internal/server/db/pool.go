@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package db is copan-server's Postgres layer: connection pool, embedded
 // goose migrations and the sqlc-generated queries (queries/*.sql).
 package db

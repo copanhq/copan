@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 import { useQuery } from "@tanstack/react-query";
 import { HardDrive } from "lucide-react";
 import { useState } from "react";

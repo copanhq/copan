@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Command copan-agent collects host and site inventory and pushes it to copan-server.
 package main
 

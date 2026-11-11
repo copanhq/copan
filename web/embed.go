@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package web embeds the built dashboard (web/dist) into copan-server.
 // Build it with `npm ci && npm run build` in this directory. dist/.gitkeep is
 // committed so the Go build works without Node; the server then says so

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package api is the dashboard's JSON API under /api. Reads need a logged-in
 // user; changes to servers, channels and users need an admin.
 package api

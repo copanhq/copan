@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { CheckStatus, EOLStatus, ServerStatus } from "@/lib/types";

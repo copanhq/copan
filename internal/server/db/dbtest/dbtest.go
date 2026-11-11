@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package dbtest gives each test a fresh, migrated database.
 //
 // Set COPAN_TEST_DATABASE_URL to a superuser URL of a TimescaleDB server,

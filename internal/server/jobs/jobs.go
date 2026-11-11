@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 // Package jobs runs copan-server's background work on River (Postgres-backed,
 // no Redis): scheduling and running external checks, evaluating alert rules,
 // delivering notifications, and housekeeping.

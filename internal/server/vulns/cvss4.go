@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only AND BSD-2-Clause
+// Copyright (C) 2026 Shyhyyev Shyhy
+
 package vulns
 
 import (
@@ -8,8 +11,8 @@ import (
 
 // CVSS v4.0 scoring, ported from FIRST's reference calculator
 // (github.com/FIRSTdotorg/cvss-v4-calculator: cvss_score.js, cvss_lookup.js,
-// max_composed.js, max_severity.js). Copyright FIRST, Red Hat, and
-// contributors; BSD-2-Clause.
+// max_composed.js, max_severity.js). Copyright (c) 2023 FIRST.ORG, Inc.,
+// Red Hat, and contributors; BSD-2-Clause, full text in LICENSES/BSD-2-Clause.txt.
 //
 // v4.0 has no formula. Each vector falls into one of 270 "macrovectors"
 // (equivalence classes EQ1-EQ6) with an expert-assigned score; the vector's
