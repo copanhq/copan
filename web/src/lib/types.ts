@@ -1,0 +1,275 @@
+// Shapes of copan-server's /api responses (internal/server/api).
+
+export type Role = "admin" | "viewer";
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export type ServerStatus = "online" | "silent" | "pending";
+export interface ServerSummary {
+  id: number;
+  name: string;
+  hostname: string;
+  os: string;
+  agent_version: string;
+  last_seen_at: string | null;
+  status: ServerStatus;
+  sites: number;
+  critical: number;
+  warning: number;
+  cpu_pct: number | null;
+  mem_pct: number | null;
+  disk_pct: number | null;
+  load: number | null;
+  cores: number | null;
+}
+
+export type Severity = "critical" | "warning";
+export interface Delivery {
+  channel: string;
+  event: "opened" | "resolved";
+  status: "pending" | "sent" | "failed";
+  error?: string;
+  sent_at: string | null;
+}
+export interface Alert {
+  id: number;
+  rule: string;
+  subject: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  server_id: number | null;
+  state: "open" | "resolved";
+  opened_at: string;
+  resolved_at: string | null;
+  last_seen_at: string;
+  deliveries: Delivery[];
+}
+
+export interface Overview {
+  servers: { total: number; online: number; silent: number; pending: number };
+  sites: number;
+  alerts: { critical: number; warning: number };
+  vulns: { critical: number; high: number; packages: number };
+  eol: { ended: number; soon: number };
+  uptime: { up: number; down: number; total: number };
+  server_list: ServerSummary[];
+  open_alerts: Alert[];
+}
+
+export type CheckStatus = "pending" | "ok" | "warn" | "fail" | "unknown";
+export interface Check {
+  id: number;
+  target: string;
+  type: "uptime" | "ssl" | "domain";
+  status: CheckStatus;
+  fail_count: number;
+  message: string;
+  detail: Record<string, unknown>;
+  checked_at: string | null;
+  changed_at: string | null;
+  active: boolean;
+}
+
+export type EOLStatus = "eol" | "soon" | "supported" | "unknown";
+export interface EOLComponent {
+  component: string;
+  product: string;
+  version: string;
+  cycle: string;
+  status: EOLStatus;
+  eol_from: string | null;
+  latest: string;
+}
+
+export interface SiteRow {
+  id: number;
+  name: string;
+  domains: string[];
+  path: string;
+  stack: string;
+  framework_version: string;
+  runtime: Record<string, string> | null;
+  server_id: number;
+  server_name: string;
+  seen_at: string;
+  uptime: CheckStatus | "";
+  ssl: CheckStatus | "";
+  critical: number;
+  high: number;
+  eol: EOLStatus | "";
+}
+
+export interface Mount {
+  path: string;
+  device: string;
+  fstype: string;
+  total: string; // uint64 as protojson string
+}
+export interface Service {
+  unit: string;
+  active: string;
+  sub: string;
+  restarts?: number;
+}
+export interface Host {
+  hostname?: string;
+  machineId?: string;
+  os?: { id?: string; versionId?: string; prettyName?: string; codename?: string };
+  kernel?: string;
+  arch?: string;
+  virtualization?: string;
+  bootTime?: string;
+  timezone?: string;
+  cpu?: { model?: string; cores?: number; threads?: number };
+  memTotal?: string;
+  swapTotal?: string;
+  addrs?: string[];
+  mounts?: Mount[];
+  services?: Service[];
+  rebootRequired?: boolean;
+  rebootPackages?: string[];
+  warnings?: string[];
+}
+
+export interface ServerDetail {
+  server: ServerSummary;
+  host: Host | null;
+  host_at: string | null;
+  inventory_warnings: string[];
+  sites: SiteRow[];
+  metrics: { name: string; tag: string; value: number; time: string }[];
+  alerts: Alert[];
+}
+
+export interface Point {
+  t: string;
+  tag?: string;
+  v: number;
+}
+export interface MetricSeries {
+  range: string;
+  bucket: string;
+  series: Record<string, Point[]>;
+}
+
+export interface SiteVuln {
+  id: string;
+  severity: string;
+  score: number | null;
+  summary: string;
+  url: string;
+  package: string;
+  version: string;
+  fixed_in: string[];
+  direct: boolean;
+  dev: boolean;
+}
+export interface SitePackage {
+  ecosystem: string;
+  name: string;
+  version: string;
+  direct: boolean;
+  dev: boolean;
+  vulns: number;
+}
+export interface Deploy {
+  id: number;
+  site_id: number;
+  detected_at: string;
+  old_hash: string;
+  new_hash: string;
+}
+export interface SiteDetail {
+  site: SiteRow;
+  gone_at: string | null;
+  detail: {
+    backends?: { kind: string; addr: string }[];
+    healthUrl?: string;
+    source?: string;
+    nginxFiles?: string[];
+    lockFiles?: string[];
+    warnings?: string[];
+  };
+  checks: Check[];
+  packages: SitePackage[];
+  vulns: SiteVuln[];
+  deploys: Deploy[];
+  eol: EOLComponent[];
+}
+
+export interface CheckRuns {
+  range: string;
+  bucket: string;
+  points: { t: string; latency_ms: number; fails: number; runs: number }[];
+}
+
+export interface VulnGroup {
+  id: string;
+  display: string;
+  summary: string;
+  severity: "critical" | "high" | "medium" | "low" | "unknown";
+  url: string;
+  score: number;
+  has_score: boolean;
+  first_seen: string;
+  sites: {
+    site_id: number;
+    site: string;
+    server_id: number;
+    server_name: string;
+    package: string;
+    version: string;
+    fixed_in: string[];
+    direct: boolean;
+    dev: boolean;
+  }[];
+}
+
+export interface EOLRow {
+  site_id: number;
+  site: string;
+  server_id: number;
+  server_name: string;
+  components: EOLComponent[];
+}
+
+export interface PackageUsage {
+  ecosystem: string;
+  name: string;
+  version: string;
+  direct: boolean;
+  dev: boolean;
+  site_id: number;
+  domains: string[];
+  path: string;
+  server_name: string;
+  vulns: number;
+}
+
+export interface Channel {
+  id: number;
+  name: string;
+  type: string;
+  enabled: boolean;
+  min_severity: Severity;
+  created_at: string;
+}
+export interface ChannelType {
+  type: string;
+  example: Record<string, unknown>;
+}
+
+export interface UserRow {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+  disabled: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}

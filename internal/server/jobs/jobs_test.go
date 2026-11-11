@@ -21,6 +21,7 @@ import (
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
+	"github.com/copanhq/copan/internal/server/vulns"
 )
 
 type inbox struct {
@@ -113,6 +114,9 @@ func TestPipeline(t *testing.T) {
 		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ScheduleEvery: 200 * time.Millisecond, EvaluateEvery: 200 * time.Millisecond,
 		Due: func(db.Check, time.Time) bool { return true },
+		// No real network in tests: OSV and endoflife.date are unreachable.
+		OSV: &vulns.OSV{BaseURL: "http://127.0.0.1:1", HTTP: http.DefaultClient},
+		EOL: &vulns.EndOfLife{BaseURL: "http://127.0.0.1:1", HTTP: http.DefaultClient},
 	})
 	if err != nil {
 		t.Fatal(err)

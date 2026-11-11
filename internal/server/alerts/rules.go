@@ -42,6 +42,8 @@ func Defaults() []Rule {
 		DiskFull{Warn: 85, Critical: 95},
 		HighLoad{Window: 10 * time.Minute, Factor: 2},
 		ServiceFailed{},
+		VulnDirect{},
+		EOLSoftware{},
 	}
 }
 

@@ -1,0 +1,463 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/copanhq/copan/internal/server/auth"
+	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/db/dbtest"
+)
+
+const password = "correct horse battery"
+
+func TestMain(m *testing.M) {
+	auth.Cost = bcrypt.MinCost // bcrypt at production cost makes this suite take minutes
+	os.Exit(m.Run())
+}
+
+type env struct {
+	t    *testing.T
+	pool *pgxpool.Pool
+	srv  *httptest.Server
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	pool := dbtest.New(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	au := auth.New(pool, false, log)
+	a := &API{Pool: pool, Auth: au, Log: log, PublicURL: "https://monitor.example.com"}
+	r := chi.NewRouter()
+	r.Mount("/api", au.Sessions.LoadAndSave(a.Handler()))
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	e := &env{t: t, pool: pool, srv: srv}
+	e.user("admin@example.com", "admin")
+	e.user("viewer@example.com", "viewer")
+	return e
+}
+
+func (e *env) user(email, role string) int64 {
+	e.t.Helper()
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	u, err := db.New(e.pool).CreateUser(context.Background(), db.CreateUserParams{Email: email, PasswordHash: hash, Role: role})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return u.ID
+}
+
+func (e *env) exec(sql string, args ...any) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(context.Background(), sql, args...); err != nil {
+		e.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+// client is a browser: a cookie jar and JSON helpers.
+type client struct {
+	e    *env
+	http *http.Client
+}
+
+func (e *env) client() *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{e: e, http: &http.Client{Jar: jar}}
+}
+
+func (c *client) do(method, path string, body any, headers ...string) (int, []byte) {
+	c.e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, c.e.srv.URL+"/api"+path, rd)
+	req.Header.Set("Content-Type", "application/json")
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, data
+}
+
+func (c *client) login(email string) *client {
+	c.e.t.Helper()
+	if code, body := c.do("POST", "/auth/login", map[string]string{"email": email, "password": password}); code != 200 {
+		c.e.t.Fatalf("login %s: %d %s", email, code, body)
+	}
+	return c
+}
+
+func (c *client) get(path string, v any) {
+	c.e.t.Helper()
+	code, body := c.do("GET", path, nil)
+	if code != 200 {
+		c.e.t.Fatalf("GET %s: %d %s", path, code, body)
+	}
+	if err := json.Unmarshal(body, v); err != nil {
+		c.e.t.Fatalf("GET %s: %v in %s", path, err, body)
+	}
+}
+
+func TestLoginAndSessions(t *testing.T) {
+	e := setup(t)
+	c := e.client()
+
+	if code, _ := c.do("GET", "/overview", nil); code != 401 {
+		t.Errorf("no session: %d", code)
+	}
+	for _, creds := range []map[string]string{
+		{"email": "admin@example.com", "password": "wrong password"},
+		{"email": "nobody@example.com", "password": password},
+	} {
+		code, body := c.do("POST", "/auth/login", creds)
+		if code != 401 || !strings.Contains(string(body), "wrong email or password") {
+			t.Errorf("bad login %v: %d %s (same message whether or not the account exists)", creds, code, body)
+		}
+	}
+
+	c.login(" ADMIN@example.com ")
+	var me auth.User
+	c.get("/auth/me", &me)
+	if me.Email != "admin@example.com" || me.Role != "admin" {
+		t.Errorf("me = %+v", me)
+	}
+
+	if code, _ := c.do("POST", "/auth/logout", nil); code != 204 {
+		t.Errorf("logout: %d", code)
+	}
+	if code, _ := c.do("GET", "/auth/me", nil); code != 401 {
+		t.Errorf("after logout: %d", code)
+	}
+
+	// A disabled user loses access on the next request.
+	v := e.client().login("viewer@example.com")
+	e.exec(`UPDATE users SET disabled = true WHERE email = 'viewer@example.com'`)
+	if code, _ := v.do("GET", "/auth/me", nil); code != 401 {
+		t.Errorf("disabled user: %d", code)
+	}
+	if code, _ := e.client().do("POST", "/auth/login", map[string]string{"email": "viewer@example.com", "password": password}); code != 401 {
+		t.Errorf("disabled login: %d", code)
+	}
+}
+
+func TestLoginRateLimit(t *testing.T) {
+	e := setup(t)
+	c := e.client()
+	bad := map[string]string{"email": "admin@example.com", "password": "wrong password"}
+	for range 10 {
+		c.do("POST", "/auth/login", bad)
+	}
+	if code, _ := c.do("POST", "/auth/login", map[string]string{"email": "admin@example.com", "password": password}); code != 429 {
+		t.Errorf("after 10 failures, even the right password: %d, want 429", code)
+	}
+	// Other accounts aren't locked out by it.
+	if code, _ := c.do("POST", "/auth/login", map[string]string{"email": "viewer@example.com", "password": password}); code != 200 {
+		t.Errorf("other account: %d", code)
+	}
+}
+
+func TestCSRF(t *testing.T) {
+	e := setup(t)
+	c := e.client().login("admin@example.com")
+	body := map[string]string{"name": "x"}
+	if code, _ := c.do("POST", "/servers", body, "Sec-Fetch-Site", "cross-site"); code != 403 {
+		t.Errorf("cross-site fetch: %d", code)
+	}
+	if code, _ := c.do("POST", "/servers", body, "Origin", "https://evil.example"); code != 403 {
+		t.Errorf("foreign origin: %d", code)
+	}
+	if code, b := c.do("POST", "/servers", body, "Sec-Fetch-Site", "same-origin"); code != 201 {
+		t.Errorf("same origin: %d %s", code, b)
+	}
+	if code, b := c.do("POST", "/servers", body, "Origin", e.srv.URL); code != 201 {
+		t.Errorf("matching origin: %d %s", code, b)
+	}
+	if code, _ := c.do("GET", "/servers", nil, "Sec-Fetch-Site", "cross-site"); code != 200 {
+		t.Errorf("GET isn't state-changing: %d", code)
+	}
+}
+
+func TestRoles(t *testing.T) {
+	e := setup(t)
+	v := e.client().login("viewer@example.com")
+	for _, r := range [][2]string{{"POST", "/servers"}, {"DELETE", "/servers/1"}, {"GET", "/channels"}, {"POST", "/channels"}, {"GET", "/users"}, {"POST", "/users"}} {
+		if code, _ := v.do(r[0], r[1], map[string]string{}); code != 403 {
+			t.Errorf("viewer %s %s: %d", r[0], r[1], code)
+		}
+	}
+	var out any
+	for _, p := range []string{"/overview", "/servers", "/sites", "/alerts", "/vulns", "/eol", "/packages?q=la"} {
+		v.get(p, &out) // viewers can read everything else
+	}
+}
+
+func seedFleet(e *env) (server, site int64) {
+	ctx := context.Background()
+	now := time.Now()
+	e.pool.QueryRow(ctx, `INSERT INTO servers (name, hostname, token_hash, last_seen_at, agent_version, host, host_at)
+		VALUES ('web-01', 'web-01.internal', 'x', $1, '1.0.0', $2, $1) RETURNING id`, now,
+		`{"hostname": "web-01", "kernel": "6.8.0", "os": {"prettyName": "Ubuntu 24.04"}, "services": [{"unit": "nginx.service", "active": "active", "sub": "running"}]}`).Scan(&server)
+	e.exec(`INSERT INTO servers (name, token_hash, last_seen_at) VALUES ('web-silent', 'y', $1)`, now.Add(-time.Hour))
+	e.exec(`INSERT INTO servers (name) VALUES ('web-new')`)
+	e.pool.QueryRow(ctx, `INSERT INTO sites (server_id, key, domains, path, stack, runtime, framework_version, detail, seen_at)
+		VALUES ($1, '/var/www/shop', '{shop.example.com}', '/var/www/shop', 'laravel', '{"php": "7.4"}', '8.83.27', '{"backends": [{"addr": "unix:/x.sock"}]}', $2) RETURNING id`, server, now).Scan(&site)
+	for i := range 5 {
+		at := now.Add(-time.Duration(i) * time.Minute)
+		e.exec(`INSERT INTO metrics (time, server_id, name, tag, value) VALUES ($1, $2, 'cpu.usage_pct', '', 40), ($1, $2, 'disk.used_pct', '/', 88), ($1, $2, 'disk.used_pct', '/var', 20), ($1, $2, 'mem.used_pct', '', 55)`, at, server)
+	}
+	e.exec(`INSERT INTO packages (purl, ecosystem, name, version) VALUES ('pkg:composer/laravel/framework@8.83.27', 'composer', 'laravel/framework', '8.83.27')`)
+	e.exec(`INSERT INTO site_packages (site_id, package_id, direct, dev) SELECT $1, id, true, false FROM packages`, site)
+	e.exec(`INSERT INTO vulns (id, aliases, summary, severity, cvss_score, url, fetched_at) VALUES ('GHSA-x', '{CVE-2024-1}', 'bad bug', 'critical', 9.8, 'https://x.example', now())`)
+	e.exec(`INSERT INTO package_vulns (package_id, vuln_id, fixed_in) SELECT id, 'GHSA-x', '{8.83.28}'::text[] FROM packages`)
+	e.exec(`INSERT INTO eol_cycles (product, cycle, eol_from, is_eol, latest, release_date, fetched_at) VALUES ('php', '7.4', '2022-11-28', true, '7.4.33', '2019-11-28', now())`)
+	e.exec(`INSERT INTO checks (target, type, status, message, checked_at) VALUES ('shop.example.com', 'uptime', 'fail', 'HTTP 502', now())`)
+	e.exec(`INSERT INTO check_runs (time, check_id, status, latency_ms) SELECT now() - interval '1 minute', id, 'fail', 120 FROM checks`)
+	e.exec(`INSERT INTO alerts (rule, subject, severity, title, server_id, opened_at, last_seen_at) VALUES ('site_down', 'check:1', 'critical', 'Site down', $1, now(), now())`, server)
+	return server, site
+}
+
+func TestReadAPI(t *testing.T) {
+	e := setup(t)
+	server, site := seedFleet(e)
+	c := e.client().login("viewer@example.com")
+
+	var o struct {
+		Servers struct{ Total, Online, Silent, Pending int }
+		Sites   int
+		Alerts  map[string]int
+		Vulns   struct{ Critical, High, Packages int }
+		EOL     struct{ Ended, Soon int }
+		Uptime  struct{ Up, Down, Total int }
+		List    []serverSummary `json:"server_list"`
+	}
+	c.get("/overview", &o)
+	if o.Servers.Total != 3 || o.Servers.Online != 1 || o.Servers.Silent != 1 || o.Servers.Pending != 1 || o.Sites != 1 ||
+		o.Alerts["critical"] != 1 || o.Vulns.Critical != 1 || o.Vulns.Packages != 1 || o.EOL.Ended != 1 || o.Uptime.Down != 1 {
+		t.Errorf("overview = %+v", o)
+	}
+	var web01 serverSummary
+	for _, s := range o.List {
+		if s.ID == server {
+			web01 = s
+		}
+	}
+	if web01.Disk == nil || *web01.Disk != 88 || web01.CPU == nil || *web01.CPU != 40 || web01.Critical != 1 {
+		t.Errorf("summary = %+v (disk must be the fullest mount)", web01)
+	}
+
+	var sd struct {
+		Host struct {
+			Kernel   string
+			Services []struct{ Unit string }
+		}
+		Sites  []siteRow
+		Alerts []alertView
+	}
+	c.get(fmt.Sprintf("/servers/%d", server), &sd)
+	if sd.Host.Kernel != "6.8.0" || len(sd.Host.Services) != 1 || len(sd.Sites) != 1 || len(sd.Alerts) != 1 {
+		t.Errorf("server detail = %+v", sd)
+	}
+	if code, _ := c.do("GET", "/servers/99999", nil); code != 404 {
+		t.Errorf("missing server: %d", code)
+	}
+
+	var ms struct {
+		Bucket string
+		Series map[string][]struct {
+			T   time.Time
+			Tag string
+			V   float64
+		}
+	}
+	c.get(fmt.Sprintf("/servers/%d/metrics?range=1h&names=cpu.usage_pct,disk.used_pct", server), &ms)
+	tags := map[string]bool{}
+	for _, p := range ms.Series["disk.used_pct"] {
+		tags[p.Tag] = true
+	}
+	if ms.Bucket != "1 minute" || len(ms.Series["cpu.usage_pct"]) == 0 || !tags["/"] || !tags["/var"] {
+		t.Errorf("metrics = %+v", ms)
+	}
+
+	var sites []siteRow
+	c.get("/sites", &sites)
+	if len(sites) != 1 || sites[0].Uptime != "fail" || sites[0].Critical != 1 || sites[0].EOL != "eol" || sites[0].Runtime["php"] != "7.4" {
+		t.Errorf("sites = %+v", sites)
+	}
+	var det struct {
+		Checks   []db.Check
+		Packages []struct {
+			Name  string
+			Vulns int
+		}
+		Vulns []struct {
+			ID      string
+			FixedIn []string `json:"fixed_in"`
+		}
+		EOL []eolView
+	}
+	c.get(fmt.Sprintf("/sites/%d", site), &det)
+	if len(det.Checks) != 1 || len(det.Packages) != 1 || det.Packages[0].Vulns != 1 || len(det.Vulns) != 1 || det.Vulns[0].ID != "CVE-2024-1" || det.Vulns[0].FixedIn[0] != "8.83.28" || det.EOL[0].Status != "eol" {
+		t.Errorf("site detail = %+v", det)
+	}
+
+	var runs struct {
+		Points []db.CheckRunSeriesRow
+	}
+	c.get("/checks/1/runs?range=1h", &runs)
+	if len(runs.Points) != 1 || runs.Points[0].Fails != 1 || runs.Points[0].LatencyMs != 120 {
+		t.Errorf("runs = %+v", runs)
+	}
+
+	var names []struct{ Ecosystem, Name string }
+	c.get("/packages?q=larav", &names)
+	if len(names) != 1 || names[0].Name != "laravel/framework" {
+		t.Errorf("search = %+v", names)
+	}
+	var usage []db.PackageUsageRow
+	c.get("/packages?name=laravel/framework", &usage)
+	if len(usage) != 1 || usage[0].Vulns != 1 {
+		t.Errorf("usage = %+v", usage)
+	}
+}
+
+func TestEnrollAndDeleteServer(t *testing.T) {
+	e := setup(t)
+	c := e.client().login("admin@example.com")
+	code, body := c.do("POST", "/servers", map[string]string{"name": "web-09"})
+	var r struct {
+		ServerID int64  `json:"server_id"`
+		Token    string `json:"token"`
+		Command  string `json:"command"`
+	}
+	json.Unmarshal(body, &r)
+	if code != 201 || !strings.HasPrefix(r.Token, "enroll_") ||
+		r.Command != "curl -fsSL https://monitor.example.com/install.sh | sudo sh -s -- --server https://monitor.example.com --enroll "+r.Token {
+		t.Errorf("%d %+v", code, r)
+	}
+	if code, _ := c.do("POST", "/servers", map[string]string{"name": "  "}); code != 400 {
+		t.Errorf("blank name: %d", code)
+	}
+	if code, _ := c.do("DELETE", fmt.Sprintf("/servers/%d", r.ServerID), nil); code != 204 {
+		t.Errorf("delete: %d", code)
+	}
+	if code, _ := c.do("DELETE", fmt.Sprintf("/servers/%d", r.ServerID), nil); code != 404 {
+		t.Errorf("delete again: %d", code)
+	}
+}
+
+func TestChannels(t *testing.T) {
+	e := setup(t)
+	c := e.client().login("admin@example.com")
+	tg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"ok": true}`) }))
+	defer tg.Close()
+	const token = "123456789:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K-ra"
+	cfg := map[string]string{"bot_token": token, "chat_id": "-100", "api_url": tg.URL}
+
+	code, body := c.do("POST", "/channels", map[string]any{"name": "ops", "type": "telegram", "config": cfg, "min_severity": "critical"})
+	if code != 201 || strings.Contains(string(body), token) {
+		t.Fatalf("add: %d %s (the response must not echo the config)", code, body)
+	}
+	var ch channelView
+	json.Unmarshal(body, &ch)
+	if code, b := c.do("POST", "/channels", map[string]any{"name": "ops", "type": "telegram", "config": cfg}); code != 409 {
+		t.Errorf("duplicate: %d %s", code, b)
+	}
+	if code, b := c.do("POST", "/channels", map[string]any{"name": "bad", "type": "telegram", "config": map[string]string{"bot_token": "nope", "chat_id": "1"}}); code != 400 || !strings.Contains(string(b), "bot_token") {
+		t.Errorf("bad config: %d %s", code, b)
+	}
+	if code, b := c.do("POST", "/channels", map[string]any{"name": "x", "type": "pager", "config": map[string]string{}}); code != 400 || !strings.Contains(string(b), "known: telegram") {
+		t.Errorf("unknown type: %d %s", code, b)
+	}
+
+	code, body = c.do("GET", "/channels", nil)
+	if code != 200 || strings.Contains(string(body), token) || strings.Contains(string(body), "config") {
+		t.Errorf("list leaks config: %s", body)
+	}
+	code, body = c.do("POST", fmt.Sprintf("/channels/%d/test", ch.ID), nil)
+	if code != 200 || !strings.Contains(string(body), `"ok":true`) {
+		t.Errorf("test: %d %s", code, body)
+	}
+	off := false
+	if code, b := c.do("PATCH", fmt.Sprintf("/channels/%d", ch.ID), map[string]any{"enabled": off}); code != 200 || !strings.Contains(string(b), `"enabled":false`) {
+		t.Errorf("disable: %d %s", code, b)
+	}
+	if code, _ := c.do("DELETE", fmt.Sprintf("/channels/%d", ch.ID), nil); code != 204 {
+		t.Errorf("delete: %d", code)
+	}
+}
+
+func TestUsers(t *testing.T) {
+	e := setup(t)
+	c := e.client().login("admin@example.com")
+	var me auth.User
+	c.get("/auth/me", &me)
+
+	if code, b := c.do("POST", "/users", map[string]string{"email": "new@example.com", "role": "viewer", "password": "short"}); code != 400 || !strings.Contains(string(b), "at least 10") {
+		t.Errorf("short password: %d %s", code, b)
+	}
+	code, body := c.do("POST", "/users", map[string]string{"email": "New@Example.com", "role": "viewer", "password": password})
+	if code != 201 || strings.Contains(string(body), "password") {
+		t.Fatalf("add: %d %s (must not return the hash)", code, body)
+	}
+	if code, _ := c.do("POST", "/users", map[string]string{"email": "new@example.com", "role": "viewer", "password": password}); code != 409 {
+		t.Errorf("duplicate: %d", code)
+	}
+	_, list := c.do("GET", "/users", nil)
+	if strings.Contains(string(list), "password_hash") {
+		t.Errorf("list leaks hashes: %s", list)
+	}
+	e.client().login("new@example.com") // can log in, email normalized
+
+	// The last admin can't be demoted, disabled or removed; you can't remove yourself.
+	self := fmt.Sprintf("/users/%d", me.ID)
+	if code, b := c.do("PATCH", self, map[string]string{"role": "viewer"}); code != 400 || !strings.Contains(string(b), "last active admin") {
+		t.Errorf("demote last admin: %d %s", code, b)
+	}
+	if code, _ := c.do("DELETE", self, nil); code != 400 {
+		t.Errorf("remove self: %d", code)
+	}
+	second := e.user("admin2@example.com", "admin")
+	if code, b := c.do("PATCH", fmt.Sprintf("/users/%d", second), map[string]any{"disabled": true}); code != 204 {
+		t.Errorf("disable other admin: %d %s", code, b)
+	}
+	if code, b := c.do("PATCH", self, map[string]string{"role": "viewer"}); code != 400 {
+		t.Errorf("demote: only one active admin left: %d %s", code, b)
+	}
+
+	// Change own password.
+	if code, _ := c.do("POST", "/auth/password", map[string]string{"current": "nope nope nope", "new": "another long password"}); code != 400 {
+		t.Errorf("wrong current: %d", code)
+	}
+	if code, b := c.do("POST", "/auth/password", map[string]string{"current": password, "new": "another long password"}); code != 204 {
+		t.Errorf("change: %d %s", code, b)
+	}
+	if code, _ := e.client().do("POST", "/auth/login", map[string]string{"email": "admin@example.com", "password": "another long password"}); code != 200 {
+		t.Errorf("login with new password: %d", code)
+	}
+}

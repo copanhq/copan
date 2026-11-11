@@ -190,7 +190,11 @@ func cmdAlerts(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		for _, d := range dels {
 			ds = append(ds, d.Event+":"+d.Status)
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", a.ID, a.State, a.Severity, a.OpenedAt.UTC().Format("01-02 15:04"), a.Title, a.Detail, strings.Join(ds, " "))
+		detail := strings.Join(strings.Fields(strings.ReplaceAll(a.Detail, "\n", " · ")), " ")
+		if r := []rune(detail); len(r) > 100 {
+			detail = string(r[:99]) + "…"
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", a.ID, a.State, a.Severity, a.OpenedAt.UTC().Format("01-02 15:04"), a.Title, detail, strings.Join(ds, " "))
 	}
 	return tw.Flush()
 }

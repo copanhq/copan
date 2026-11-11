@@ -1,0 +1,81 @@
+-- Read models for the dashboard API (internal/server/api).
+
+-- name: ServersOverview :many
+SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
+       (s.token_hash IS NOT NULL)::boolean AS enrolled,
+       coalesce(s.host->'os'->>'prettyName', '')::text AS os,
+       (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL)::int AS sites,
+       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical')::int AS critical,
+       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'warning')::int AS warning
+FROM servers s
+ORDER BY s.name, s.id;
+
+-- name: LatestMetrics :many
+-- Latest value of each (metric, tag) of a server in the last 10 minutes.
+SELECT DISTINCT ON (name, tag) name, tag, value, time
+FROM metrics
+WHERE server_id = @server_id AND time > now() - interval '10 minutes'
+ORDER BY name, tag, time DESC;
+
+-- name: MetricSeries :many
+-- One metric of one server, averaged into buckets (time_bucket), oldest first.
+SELECT time_bucket((@bucket::text)::interval, time)::timestamptz AS t, tag,
+       avg(value)::double precision AS value
+FROM metrics
+WHERE server_id = @server_id AND name = @name AND time > @since
+GROUP BY 1, 2
+ORDER BY 1, 2;
+
+-- name: LiveSites :many
+SELECT s.*, srv.name AS server_name
+FROM sites s JOIN servers srv ON srv.id = s.server_id
+WHERE s.gone_at IS NULL
+ORDER BY s.domains[1], s.id;
+
+-- name: GetSite :one
+SELECT s.*, srv.name AS server_name FROM sites s JOIN servers srv ON srv.id = s.server_id WHERE s.id = @id;
+
+-- name: ChecksForTargets :many
+SELECT * FROM checks WHERE target = ANY (@targets::text[]) ORDER BY type, target;
+
+-- name: CheckRunSeries :many
+SELECT time_bucket((@bucket::text)::interval, time)::timestamptz AS t,
+       avg(latency_ms)::double precision AS latency_ms,
+       count(*) FILTER (WHERE status = 'fail')::int AS fails,
+       count(*)::int AS runs
+FROM check_runs
+WHERE check_id = @check_id AND time > @since
+GROUP BY 1 ORDER BY 1;
+
+-- name: AlertsForServer :many
+SELECT * FROM alerts WHERE server_id = @server_id AND state = 'open' ORDER BY opened_at DESC;
+
+-- name: AlertsPage :many
+SELECT * FROM alerts
+WHERE (@state::text = '' OR state = @state::text)
+ORDER BY opened_at DESC
+LIMIT @lim;
+
+-- name: DeliveriesForAlerts :many
+SELECT d.*, c.name AS channel_name FROM alert_deliveries d JOIN alert_channels c ON c.id = d.channel_id
+WHERE d.alert_id = ANY (@alert_ids::bigint[]) ORDER BY d.id;
+
+-- name: OpenAlertCounts :many
+SELECT severity, count(*)::int AS n FROM alerts WHERE state = 'open' GROUP BY severity;
+
+-- name: SearchPackageNames :many
+SELECT DISTINCT p.ecosystem, p.name FROM packages p
+JOIN site_packages sp ON sp.package_id = p.id
+JOIN sites s ON s.id = sp.site_id AND s.gone_at IS NULL
+WHERE p.name ILIKE '%' || @q::text || '%'
+ORDER BY p.name LIMIT 20;
+
+-- name: DeleteServer :execrows
+DELETE FROM servers WHERE id = @id;
+
+-- name: FleetLatestMetrics :many
+-- Latest CPU, memory and disk usage of every server, for the overview.
+SELECT DISTINCT ON (server_id, name, tag) server_id, name, tag, value
+FROM metrics
+WHERE time > now() - interval '10 minutes' AND name IN ('cpu.usage_pct', 'mem.used_pct', 'disk.used_pct', 'load.1', 'cpu.cores')
+ORDER BY server_id, name, tag, time DESC;

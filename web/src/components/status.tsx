@@ -1,0 +1,67 @@
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import type { CheckStatus, EOLStatus, ServerStatus } from "@/lib/types";
+
+const tone = {
+  good: "bg-ok/15 text-[#13744C] border-ok/30",
+  bad: "bg-destructive/12 text-destructive border-destructive/30",
+  warn: "bg-warn/18 text-[#8A5A0E] border-warn/40",
+  muted: "bg-muted text-muted-foreground border-border",
+} as const;
+
+function Pill({ t, children, className }: { t: keyof typeof tone; children: React.ReactNode; className?: string }) {
+  return (
+    <Badge variant="outline" className={cn("font-medium capitalize", tone[t], className)}>
+      {children}
+    </Badge>
+  );
+}
+
+export function Dot({ t, className }: { t: "good" | "bad" | "warn" | "muted"; className?: string }) {
+  const c = { good: "bg-ok", bad: "bg-destructive", warn: "bg-warn", muted: "bg-muted-foreground/40" }[t];
+  return <span className={cn("inline-block size-2 shrink-0 rounded-full", c, className)} />;
+}
+
+export function ServerStatusBadge({ status }: { status: ServerStatus }) {
+  const t = status === "online" ? "good" : status === "silent" ? "bad" : "muted";
+  return (
+    <Pill t={t}>
+      <Dot t={t} className="mr-0.5" />
+      {status}
+    </Pill>
+  );
+}
+
+export function SeverityBadge({ severity }: { severity: string }) {
+  const t = severity === "critical" ? "bad" : severity === "high" || severity === "warning" ? "warn" : "muted";
+  return <Pill t={t}>{severity}</Pill>;
+}
+
+export function CheckBadge({ status, label }: { status: CheckStatus | ""; label?: string }) {
+  if (!status) return <span className="text-muted-foreground">—</span>;
+  const t = status === "ok" ? "good" : status === "fail" ? "bad" : status === "warn" ? "warn" : "muted";
+  const text = label ?? ({ ok: "up", fail: "down", warn: "warn", unknown: "unknown", pending: "pending" } as const)[status];
+  return <Pill t={t}>{text}</Pill>;
+}
+
+export function EOLBadge({ status }: { status: EOLStatus | "" }) {
+  if (!status) return <span className="text-muted-foreground">—</span>;
+  const t = status === "eol" ? "bad" : status === "soon" ? "warn" : status === "supported" ? "good" : "muted";
+  const text = { eol: "end of life", soon: "ends soon", supported: "supported", unknown: "unknown" }[status];
+  return <Pill t={t}>{text}</Pill>;
+}
+
+/** A thin bar for percentages, red above 85%. */
+export function Meter({ value }: { value: number | null }) {
+  if (value == null) return <span className="text-muted-foreground">—</span>;
+  const v = Math.max(0, Math.min(100, value));
+  const c = v > 85 ? "bg-destructive" : v > 70 ? "bg-warn" : "bg-ok";
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+        <div className={cn("h-full rounded-full", c)} style={{ width: `${v}%` }} />
+      </div>
+      <span className="tabular-nums text-xs text-muted-foreground">{v.toFixed(0)}%</span>
+    </div>
+  );
+}

@@ -22,6 +22,7 @@ import (
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/notify"
+	"github.com/copanhq/copan/internal/server/vulns"
 )
 
 type Deps struct {
@@ -29,6 +30,8 @@ type Deps struct {
 	Checker *checks.Checker
 	Rules   []alerts.Rule
 	Log     *slog.Logger
+	OSV     *vulns.OSV
+	EOL     *vulns.EndOfLife
 
 	// Schedules; zero means the production defaults. Tests shorten them.
 	ScheduleEvery time.Duration // default 1m
@@ -78,6 +81,20 @@ func (DeliverArgs) Kind() string { return "deliver_alert" }
 // ride out a Telegram outage, short enough that a stale alert isn't sent days late.
 func (DeliverArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: 12} }
 
+// VulnSyncArgs: ask OSV about package versions not checked in 24h. Hourly,
+// so packages from a deploy are checked within the hour.
+type VulnSyncArgs struct{}
+
+func (VulnSyncArgs) Kind() string { return "vulns_sync" }
+
+func (VulnSyncArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: 3} }
+
+type EOLSyncArgs struct{}
+
+func (EOLSyncArgs) Kind() string { return "eol_sync" }
+
+func (EOLSyncArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: 3} }
+
 type PruneArgs struct{}
 
 func (PruneArgs) Kind() string { return "prune" }
@@ -98,12 +115,20 @@ func NewClient(d Deps) (*river.Client[pgx.Tx], error) {
 	if d.Due == nil {
 		d.Due = checks.Due
 	}
+	if d.OSV == nil {
+		d.OSV = vulns.NewOSV()
+	}
+	if d.EOL == nil {
+		d.EOL = vulns.NewEndOfLife()
+	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &scheduleWorker{d: d})
 	river.AddWorker(workers, &runCheckWorker{d: d})
 	river.AddWorker(workers, &evaluateWorker{d: d, engine: &alerts.Engine{Pool: d.Pool, Rules: d.Rules, Log: d.Log}})
 	river.AddWorker(workers, &deliverWorker{d: d})
 	river.AddWorker(workers, &pruneWorker{d: d})
+	river.AddWorker(workers, &vulnSyncWorker{d: d})
+	river.AddWorker(workers, &eolSyncWorker{d: d})
 
 	every := func(d, def time.Duration) time.Duration {
 		if d > 0 {
@@ -124,6 +149,8 @@ func NewClient(d Deps) (*river.Client[pgx.Tx], error) {
 			periodic(every(d.ScheduleEvery, time.Minute), ScheduleChecksArgs{}),
 			periodic(every(d.EvaluateEvery, 30*time.Second), EvaluateAlertsArgs{}),
 			periodic(time.Hour, PruneArgs{}),
+			periodic(time.Hour, VulnSyncArgs{}),
+			periodic(24*time.Hour, EOLSyncArgs{}),
 		},
 		FetchPollInterval:           time.Second,
 		CompletedJobRetentionPeriod: 6 * time.Hour,
@@ -309,6 +336,34 @@ func (w *pruneWorker) Work(ctx context.Context, _ *river.Job[PruneArgs]) error {
 	n, err := db.New(w.d.Pool).PruneEnvelopes(ctx, time.Now().Add(-14*24*time.Hour))
 	if n > 0 {
 		w.d.Log.Info("pruned ingested envelopes", "rows", n)
+	}
+	return err
+}
+
+type vulnSyncWorker struct {
+	river.WorkerDefaults[VulnSyncArgs]
+	d Deps
+}
+
+func (w *vulnSyncWorker) Timeout(*river.Job[VulnSyncArgs]) time.Duration { return 30 * time.Minute }
+
+func (w *vulnSyncWorker) Work(ctx context.Context, _ *river.Job[VulnSyncArgs]) error {
+	r, err := (&vulns.Syncer{Pool: w.d.Pool, OSV: w.d.OSV, Log: w.d.Log}).Sync(ctx)
+	if r.Packages > 0 {
+		w.d.Log.Info("vulnerabilities synced", "packages", r.Packages, "affected", r.Affected, "advisories_fetched", r.Advisories)
+	}
+	return err
+}
+
+type eolSyncWorker struct {
+	river.WorkerDefaults[EOLSyncArgs]
+	d Deps
+}
+
+func (w *eolSyncWorker) Work(ctx context.Context, _ *river.Job[EOLSyncArgs]) error {
+	n, err := vulns.SyncEOL(ctx, w.d.Pool, w.d.EOL, w.d.Log)
+	if n > 0 {
+		w.d.Log.Info("end-of-life data synced", "products", n)
 	}
 	return err
 }

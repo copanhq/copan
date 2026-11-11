@@ -34,6 +34,7 @@ const (
 	StatusWarn    = "warn"
 	StatusFail    = "fail"
 	StatusUnknown = "unknown" // couldn't tell: no TLS on 443, no RDAP/WHOIS data
+	StatusPending = "pending" // never run
 )
 
 type Result struct {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Ýaşuly: elder in a tall curly telpek, beard, one eye closed, one open in mint -->
+  <rect width="64" height="64" rx="14" fill="#0F1F1A"/>
+  <g fill="#F3F5EF">
+    <path d="M14 30c0-12 7-22 18-22s18 10 18 22z"/>
+  </g>
+  <g fill="#0F1F1A" opacity=".28">
+    <circle cx="22" cy="18" r="2.6"/><circle cx="30" cy="13.5" r="2.6"/><circle cx="38" cy="15" r="2.6"/>
+    <circle cx="44" cy="22" r="2.6"/><circle cx="26" cy="24" r="2.6"/><circle cx="35" cy="22" r="2.6"/>
+    <circle cx="18" cy="26" r="2.4"/><circle cx="43" cy="28" r="2.2"/>
+  </g>
+  <path d="M17 30h30v6c0 10-6.5 18-15 18s-15-8-15-18z" fill="#F1E7D3"/>
+  <path d="M19 40c3 3 7 4.5 13 4.5s10-1.5 13-4.5c0 9-5.5 16-13 16s-13-7-13-16z" fill="#F3F5EF"/>
+  <path d="M23.5 36.5q3-2.2 6 0" fill="none" stroke="#0F1F1A" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="39" cy="36" r="3.2" fill="#3DDC97"/>
+</svg>

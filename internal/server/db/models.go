@@ -83,6 +83,17 @@ type Enrollment struct {
 	UsedAt    *time.Time `json:"used_at"`
 }
 
+type EolCycle struct {
+	Product     string      `json:"product"`
+	Cycle       string      `json:"cycle"`
+	ReleaseDate pgtype.Date `json:"release_date"`
+	EolFrom     pgtype.Date `json:"eol_from"`
+	IsEol       bool        `json:"is_eol"`
+	IsLts       bool        `json:"is_lts"`
+	Latest      string      `json:"latest"`
+	FetchedAt   time.Time   `json:"fetched_at"`
+}
+
 type IngestedEnvelope struct {
 	ServerID   int64     `json:"server_id"`
 	EnvelopeID string    `json:"envelope_id"`
@@ -98,11 +109,19 @@ type Metric struct {
 }
 
 type Package struct {
-	ID        int64  `json:"id"`
-	Purl      string `json:"purl"`
-	Ecosystem string `json:"ecosystem"`
-	Name      string `json:"name"`
-	Version   string `json:"version"`
+	ID             int64      `json:"id"`
+	Purl           string     `json:"purl"`
+	Ecosystem      string     `json:"ecosystem"`
+	Name           string     `json:"name"`
+	Version        string     `json:"version"`
+	VulnsCheckedAt *time.Time `json:"vulns_checked_at"`
+}
+
+type PackageVuln struct {
+	PackageID   int64     `json:"package_id"`
+	VulnID      string    `json:"vuln_id"`
+	FixedIn     []string  `json:"fixed_in"`
+	FirstSeenAt time.Time `json:"first_seen_at"`
 }
 
 type Server struct {
@@ -118,6 +137,12 @@ type Server struct {
 	InventoryAt       *time.Time      `json:"inventory_at"`
 	LastSeenAt        *time.Time      `json:"last_seen_at"`
 	CreatedAt         time.Time       `json:"created_at"`
+}
+
+type Session struct {
+	Token  string    `json:"token"`
+	Data   []byte    `json:"data"`
+	Expiry time.Time `json:"expiry"`
 }
 
 type Site struct {
@@ -141,4 +166,28 @@ type SitePackage struct {
 	PackageID int64 `json:"package_id"`
 	Direct    bool  `json:"direct"`
 	Dev       bool  `json:"dev"`
+}
+
+type User struct {
+	ID           int64      `json:"id"`
+	Email        string     `json:"email"`
+	Name         string     `json:"name"`
+	PasswordHash string     `json:"password_hash"`
+	Role         string     `json:"role"`
+	Disabled     bool       `json:"disabled"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastLoginAt  *time.Time `json:"last_login_at"`
+}
+
+type Vuln struct {
+	ID          string        `json:"id"`
+	Aliases     []string      `json:"aliases"`
+	Summary     string        `json:"summary"`
+	Severity    string        `json:"severity"`
+	CvssScore   pgtype.Float8 `json:"cvss_score"`
+	Url         string        `json:"url"`
+	PublishedAt *time.Time    `json:"published_at"`
+	ModifiedAt  *time.Time    `json:"modified_at"`
+	WithdrawnAt *time.Time    `json:"withdrawn_at"`
+	FetchedAt   time.Time     `json:"fetched_at"`
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,4 +232,72 @@ func TestSeverityEscalates(t *testing.T) {
 	if len(open) != 2 {
 		t.Errorf("open disk alerts = %d, want the same 2 (updated, not duplicated)", len(open))
 	}
+}
+
+func TestVulnAndEOLRules(t *testing.T) {
+	w := seed(t)
+	ctx := context.Background()
+	// One site with an EOL PHP and a critical CVE in a direct dependency;
+	// the same CVE as a dev dependency elsewhere must not count.
+	exec(t, w.pool, `INSERT INTO sites (server_id, key, domains, path, stack, runtime, framework_version, seen_at) VALUES
+		($1, '/var/www/shop', '{shop.example.com}', '/var/www/shop', 'laravel', '{"php": "7.4"}', '8.83.27', now()),
+		($1, '/var/www/tools', '{tools.example.com}', '/var/www/tools', 'laravel', '{"php": "8.4"}', '', now())`, w.busy)
+	exec(t, w.pool, `INSERT INTO packages (purl, ecosystem, name, version) VALUES
+		('pkg:composer/laravel/framework@8.83.27', 'composer', 'laravel/framework', '8.83.27'),
+		('pkg:composer/phpunit/phpunit@9.0.0', 'composer', 'phpunit/phpunit', '9.0.0')`)
+	exec(t, w.pool, `INSERT INTO site_packages (site_id, package_id, direct, dev)
+		SELECT s.id, p.id, true, p.name = 'phpunit/phpunit' FROM sites s, packages p WHERE s.key = '/var/www/shop'`)
+	exec(t, w.pool, `INSERT INTO vulns (id, aliases, summary, severity, cvss_score, url, fetched_at) VALUES
+		('GHSA-crit', '{CVE-2024-0001}', 'SQL injection in query builder', 'critical', 9.8, 'https://github.com/advisories/GHSA-crit', now()),
+		('GHSA-dev', '{}', 'test runner issue', 'high', 7.5, 'https://example.org', now())`)
+	exec(t, w.pool, `INSERT INTO package_vulns (package_id, vuln_id, fixed_in)
+		SELECT id, 'GHSA-crit', '{8.83.28}'::text[] FROM packages WHERE name = 'laravel/framework'
+		UNION ALL SELECT id, 'GHSA-dev', '{9.6.0}'::text[] FROM packages WHERE name = 'phpunit/phpunit'`)
+	exec(t, w.pool, `INSERT INTO eol_cycles (product, cycle, eol_from, is_eol, latest, release_date, fetched_at) VALUES
+		('php', '7.4', '2022-11-28', true, '7.4.33', '2019-11-28', now()),
+		('php', '8.4', '2028-12-31', false, '8.4.14', '2024-11-21', now())`)
+	exec(t, w.pool, `UPDATE servers SET host = '{"os": {"id": "ubuntu", "versionId": "18.04", "prettyName": "Ubuntu 18.04.6 LTS"}}' WHERE id = $1`, w.silent)
+	exec(t, w.pool, `INSERT INTO eol_cycles (product, cycle, eol_from, is_eol, latest, release_date, fetched_at) VALUES
+		('ubuntu', '18.04', '2023-05-31', true, '18.04.6', '2018-04-26', now())`)
+
+	e := &Engine{Pool: w.pool, Rules: []Rule{VulnDirect{}, EOLSoftware{}}, Now: func() time.Time { return now }}
+	if sum, _ := evaluate(t, e); sum.Opened != 3 {
+		t.Fatalf("opened %+v", sum)
+	}
+	open, _ := db.New(w.pool).ListOpenAlerts(ctx)
+	got := map[string]db.Alert{}
+	for _, a := range open {
+		got[a.Rule+" "+a.Subject] = a
+	}
+	v, ok := got["vuln pkg:laravel/framework@8.83.27"]
+	if !ok || v.Severity != "critical" || v.Title != "laravel/framework 8.83.27: 1 critical/high vulnerability on 1 site" ||
+		!strings.Contains(v.Detail, "critical CVE-2024-0001: SQL injection in query builder (fixed in 8.83.28)") ||
+		!strings.Contains(v.Detail, "Sites: shop.example.com (web-busy)") {
+		t.Errorf("vuln alert: %+v", v)
+	}
+	if _, ok := got["vuln pkg:phpunit/phpunit@9.0.0"]; ok {
+		t.Error("a dev dependency's vulnerability must not alert")
+	}
+	site := got["eol site:"+strconv.FormatInt(siteID(t, w.pool, "/var/www/shop"), 10)]
+	if site.Title != "End-of-life software on shop.example.com: PHP 7.4" || !strings.Contains(site.Detail, "reached end of life 2022-11-28 (latest: 8.4.14)") {
+		t.Errorf("site eol alert: %+v", site)
+	}
+	if os := got["eol server:"+strconv.FormatInt(w.silent, 10)+":os"]; os.Title != "End-of-life OS on web-silent: Ubuntu 18.04" {
+		t.Errorf("os eol alert: %+v", os)
+	}
+
+	// The site is upgraded: lock file now pulls the fixed version.
+	exec(t, w.pool, `DELETE FROM site_packages`)
+	exec(t, w.pool, `UPDATE sites SET runtime = '{"php": "8.4"}' WHERE key = '/var/www/shop'`)
+	if sum, _ := evaluate(t, e); sum.Resolved != 2 {
+		t.Errorf("after upgrade: %+v (vuln and site eol resolve, OS stays)", sum)
+	}
+}
+
+func siteID(t *testing.T, pool *pgxpool.Pool, key string) int64 {
+	var id int64
+	if err := pool.QueryRow(context.Background(), `SELECT id FROM sites WHERE key = $1`, key).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

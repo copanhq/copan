@@ -23,10 +23,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/copanhq/copan/gen/copan/agent/v1/agentv1connect"
+	"github.com/copanhq/copan/internal/server/api"
+	"github.com/copanhq/copan/internal/server/auth"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/ingest"
 	"github.com/copanhq/copan/internal/server/jobs"
 	"github.com/copanhq/copan/internal/server/web"
+	webui "github.com/copanhq/copan/web"
 )
 
 var version = "0.1.0-dev"
@@ -40,9 +43,13 @@ Commands:
   serve      run the HTTP server (agent ingest, /install.sh, /download) and background jobs
   migrate    apply database migrations (migrate status: show versions)
   enroll     add a server and print its one-time enrollment token
+  user       manage dashboard users: add, list, passwd, role, disable, enable, remove
   channel    manage alert channels: add, list, test, enable, disable, remove, types
   alerts     show open alerts (--all: recent ones too)
   checks     show external check results
+  vulns      vulnerabilities across the fleet (vulns sync: ask OSV now)
+  eol        end-of-life runtimes, frameworks and OSes (eol sync: refresh now)
+  packages   where a package is used: packages --name laravel/framework
   version    print version
 
 Environment:
@@ -77,12 +84,20 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = cmdMigrate(ctx, rest, stdout, log)
 	case "enroll":
 		err = cmdEnroll(ctx, rest, stdout, stderr)
+	case "user":
+		err = cmdUser(ctx, rest, os.Stdin, stdout, stderr)
 	case "channel":
 		err = cmdChannel(ctx, rest, stdout, stderr)
 	case "alerts":
 		err = cmdAlerts(ctx, rest, stdout, stderr)
 	case "checks":
 		err = cmdChecks(ctx, rest, stdout, stderr)
+	case "vulns":
+		err = cmdVulns(ctx, rest, stdout, stderr, log)
+	case "eol":
+		err = cmdEOL(ctx, rest, stdout, stderr, log)
+	case "packages":
+		err = cmdPackages(ctx, rest, stdout, stderr)
 	case "version", "--version":
 		fmt.Fprintln(stdout, version)
 		return 0
@@ -229,6 +244,12 @@ func router(pool *pgxpool.Pool, e env, log *slog.Logger) http.Handler {
 	rpc := http.NewServeMux()
 	connecthttp.Mount(rpc, cs, connecthttp.WithReadMaxBytes(maxRequestBytes))
 	r.Handle("/copan.agent.v1.AgentService/*", rpc)
+
+	// Dashboard: JSON API behind cookie sessions, and the embedded React app.
+	au := auth.New(pool, strings.HasPrefix(e.publicURL, "https://"), log)
+	dashboard := &api.API{Pool: pool, Auth: au, Log: log, PublicURL: e.publicURL}
+	r.Mount("/api", au.Sessions.LoadAndSave(dashboard.Handler()))
+	r.Get("/*", webui.Handler().ServeHTTP)
 	return r
 }
 

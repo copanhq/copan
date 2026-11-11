@@ -103,6 +103,17 @@ jobs:
             fi
           done
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: build the dashboard
+        working-directory: web
+        run: npm ci && npm run build
+
+      # With the dashboard embedded: this is the binary that ships.
       - name: copan-server builds
         env:
           CGO_ENABLED: "0"
@@ -171,6 +182,26 @@ jobs:
             git status --porcelain -- internal/server/db/
             exit 1
           fi
+
+  web:
+    name: dashboard (typecheck, lint, build, audit)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build # tsc -b && vite build
+      - run: npm audit --omit=dev --audit-level=high
 
   fixtures:
     name: nginx fixtures (nginx -t)
