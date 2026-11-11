@@ -104,7 +104,7 @@ The agent contacts nothing else, and no inbound port is needed.
 
 ## Try it locally
 
-You need Go 1.27+, Node 24+ and Docker.
+You need Go 1.27.4+, Node 24+ and Docker.
 
 ```bash
 docker compose -f deploy/docker-compose.yml up -d
