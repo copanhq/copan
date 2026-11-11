@@ -3,6 +3,7 @@ import { ExternalLink, Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { TimeChart } from "@/components/charts";
+import { DNSCard } from "@/components/dns";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { CheckBadge, EOLBadge, SeverityBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
@@ -121,7 +122,7 @@ function UptimeChart({ check }: { check: Check }) {
   );
 }
 
-const checkName = { uptime: "Uptime", ssl: "SSL certificate", domain: "Domain" } as const;
+const checkName = { uptime: "Uptime", ssl: "SSL certificate", domain: "Domain", dns: "DNS", dns_zone: "DNS zone" } as const;
 
 export function SitePage() {
   const { id } = useParams();
@@ -129,7 +130,7 @@ export function SitePage() {
   const [pkgFilter, setPkgFilter] = useState("");
   if (q.isPending) return <Loading rows={8} />;
   if (q.isError) return <ErrorBox error={q.error} />;
-  const { site: s, checks, packages, vulns, deploys, eol, detail, gone_at } = q.data;
+  const { site: s, checks, dns, packages, vulns, deploys, eol, detail, gone_at } = q.data;
   const uptime = checks.find((c) => c.type === "uptime");
   const f = pkgFilter.trim().toLowerCase();
   const shownPkgs = packages.filter((p) => !f || p.name.toLowerCase().includes(f)).sort((a, b) => b.vulns - a.vulns || Number(b.direct) - Number(a.direct) || a.name.localeCompare(b.name));
@@ -166,7 +167,7 @@ export function SitePage() {
                       <TableCell className="font-medium">{checkName[c.type]}</TableCell>
                       <TableCell className="text-muted-foreground">{c.target}</TableCell>
                       <TableCell>
-                        <CheckBadge status={c.status} label={c.status === "ok" ? "ok" : undefined} />
+                        <CheckBadge status={c.status} label={c.status === "ok" ? "ok" : (c.type === "dns" || c.type === "dns_zone") && c.status === "fail" ? "broken" : undefined} />
                       </TableCell>
                       <TableCell className="max-w-72 truncate text-muted-foreground" title={c.message}>
                         {c.message}
@@ -207,6 +208,8 @@ export function SitePage() {
       </div>
 
       {uptime && <UptimeChart check={uptime} />}
+
+      <DNSCard views={dns} siteId={id!} />
 
       <Card className="mt-4">
         <CardHeader>

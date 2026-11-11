@@ -32,3 +32,34 @@ WHERE id = @id;
 -- name: InsertCheckRun :exec
 INSERT INTO check_runs (time, check_id, status, latency_ms, http_status)
 VALUES (@time, @check_id, @status, @latency_ms, @http_status);
+
+-- name: EnsureDNSBaseline :exec
+-- The first complete snapshot of a DNS check is approved as it is.
+INSERT INTO dns_baselines (check_id, records, approved_at) VALUES (@check_id, @records, @at)
+ON CONFLICT (check_id) DO NOTHING;
+
+-- name: DNSChecksWithBaselines :many
+-- Active DNS checks with a usable current snapshot, and what was approved.
+SELECT c.id, c.type, c.target, c.status, c.detail, b.records AS approved, b.approved_at, b.approved_by, b.ignore_addresses
+FROM checks c JOIN dns_baselines b ON b.check_id = c.id
+WHERE c.active AND c.type IN ('dns', 'dns_zone') AND c.status IN ('ok', 'warn', 'fail');
+
+-- name: DNSBaselinesForChecks :many
+SELECT * FROM dns_baselines WHERE check_id = ANY (@check_ids::bigint[]);
+
+-- name: AcceptDNSBaseline :one
+-- Approve what a DNS check sees now.
+UPDATE dns_baselines b SET records = c.detail->'records', approved_at = @at, approved_by = @approved_by
+FROM checks c
+WHERE b.check_id = c.id AND c.id = @check_id AND c.detail ? 'records' AND c.status IN ('ok', 'warn', 'fail')
+RETURNING b.*;
+
+-- name: SetDNSIgnoreAddresses :one
+UPDATE dns_baselines SET ignore_addresses = @ignore_addresses WHERE check_id = @check_id RETURNING *;
+
+-- name: HostingAddrsForDomain :many
+-- Addresses the agents report on the servers that serve a hostname.
+SELECT DISTINCT a::text AS addr
+FROM sites st JOIN servers s ON s.id = st.server_id,
+     jsonb_array_elements_text(coalesce(s.host->'addrs', '[]'::jsonb)) AS a
+WHERE st.gone_at IS NULL AND @domain::text = ANY (st.domains);

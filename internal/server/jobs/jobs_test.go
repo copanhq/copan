@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -96,8 +97,9 @@ func TestPipeline(t *testing.T) {
 	}
 
 	// Every connection goes to the test site; nothing listens on 443, so
-	// uptime falls back to http and SSL is "unknown". RDAP has no services and
-	// WHOIS is unreachable: domain is "unknown". Only "site down" can fire.
+	// uptime falls back to http and SSL is "unknown". RDAP has no services,
+	// WHOIS and DNS are unreachable: domain and DNS are "unknown". Only "site
+	// down" can fire.
 	chk := checks.New()
 	var d net.Dialer
 	chk.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -108,6 +110,8 @@ func TestPipeline(t *testing.T) {
 	}
 	chk.RDAPBootstrapURL = rdap.URL
 	chk.WHOISRootServer = "127.0.0.1:1"
+	// No DNS from tests: the dns and dns_zone checks come out "unknown".
+	chk.DNSTLD = func(context.Context, string) ([]string, error) { return nil, errors.New("no DNS in tests") }
 
 	client, err := NewClient(Deps{
 		Pool: pool, Checker: chk, Rules: alerts.Defaults(),
@@ -166,8 +170,8 @@ func TestPipeline(t *testing.T) {
 	for _, c := range cs {
 		types = append(types, c.Type+":"+c.Target+"="+c.Status)
 	}
-	if len(cs) != 3 {
-		t.Errorf("checks = %v, want uptime+ssl for shop.example.com and domain for example.com", types)
+	if len(cs) != 5 {
+		t.Errorf("checks = %v, want uptime+ssl+dns for shop.example.com and domain+dns_zone for example.com", types)
 	}
 	t.Logf("checks: %v; telegram got %d messages", types, len(tg.texts))
 }

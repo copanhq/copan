@@ -33,9 +33,9 @@ func TestTargets(t *testing.T) {
 		got = append(got, types[i]+" "+targets[i])
 	}
 	want := []string{
-		"uptime shop.example.com", "ssl shop.example.com", "domain example.com",
-		"uptime www.shop.example.com", "ssl www.shop.example.com",
-		"uptime example.co.uk", "ssl example.co.uk", "domain example.co.uk",
+		"uptime shop.example.com", "ssl shop.example.com", "domain example.com", "dns shop.example.com", "dns_zone example.com",
+		"uptime www.shop.example.com", "ssl www.shop.example.com", "dns www.shop.example.com",
+		"uptime example.co.uk", "ssl example.co.uk", "domain example.co.uk", "dns example.co.uk", "dns_zone example.co.uk",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("targets:\n got %q\nwant %q", got, want)
@@ -54,6 +54,9 @@ func TestDue(t *testing.T) {
 		{db.Check{Type: TypeSSL, Status: StatusOK, CheckedAt: at(2 * time.Hour)}, false},
 		{db.Check{Type: TypeSSL, Status: StatusWarn, CheckedAt: at(2 * time.Hour)}, true}, // problems re-checked hourly
 		{db.Check{Type: TypeDomain, Status: StatusOK, CheckedAt: at(25 * time.Hour)}, true},
+		{db.Check{Type: TypeDNS, Status: StatusOK, CheckedAt: at(10 * time.Minute)}, false},
+		{db.Check{Type: TypeDNS, Status: StatusFail, CheckedAt: at(5 * time.Minute)}, true}, // confirm a failure soon
+		{db.Check{Type: TypeDNSZone, Status: StatusWarn, CheckedAt: at(15 * time.Minute)}, true},
 	} {
 		if got := Due(c.check, now); got != c.due {
 			t.Errorf("Due(%s %s checked %v) = %v", c.check.Type, c.check.Status, c.check.CheckedAt, got)

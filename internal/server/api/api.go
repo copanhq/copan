@@ -62,6 +62,8 @@ func (a *API) Handler() http.Handler {
 			r.Use(auth.RequireAdmin)
 			r.Post("/servers", a.enroll)
 			r.Delete("/servers/{id}", a.deleteServer)
+			r.Post("/checks/{id}/dns/accept", a.acceptDNS)
+			r.Patch("/checks/{id}/dns", a.updateDNS)
 			r.Get("/channel-types", a.channelTypes)
 			r.Get("/channels", a.channels)
 			r.Post("/channels", a.addChannel)

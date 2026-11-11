@@ -44,6 +44,8 @@ func Defaults() []Rule {
 		ServiceFailed{},
 		VulnDirect{},
 		EOLSoftware{},
+		DNSBroken{},
+		DNSChanged{},
 	}
 }
 

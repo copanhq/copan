@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/copanhq/copan/internal/server/auth"
+	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
 )
@@ -459,5 +461,61 @@ func TestUsers(t *testing.T) {
 	}
 	if code, _ := e.client().do("POST", "/auth/login", map[string]string{"email": "admin@example.com", "password": "another long password"}); code != 200 {
 		t.Errorf("login with new password: %d", code)
+	}
+}
+
+func TestDNSApproval(t *testing.T) {
+	e := setup(t)
+	_, site := seedFleet(e)
+	e.exec(`UPDATE servers SET host = host || '{"addrs": ["203.0.113.10"]}' WHERE name = 'web-01'`)
+	var host, zone int64
+	e.pool.QueryRow(context.Background(), `INSERT INTO checks (target, type, status, message, detail, checked_at)
+		VALUES ('shop.example.com', 'dns', 'ok', '198.51.100.1', '{"records": {"A": ["198.51.100.1"]}}', now()) RETURNING id`).Scan(&host)
+	e.pool.QueryRow(context.Background(), `INSERT INTO checks (target, type, status, message, checked_at)
+		VALUES ('example.com', 'dns_zone', 'unknown', 'timeout', now()) RETURNING id`).Scan(&zone)
+	e.exec(`INSERT INTO dns_baselines (check_id, records, approved_at) VALUES ($1, '{"A": ["203.0.113.10"]}', now() - interval '1 day')`, host)
+
+	type view struct {
+		CheckID      int64               `json:"check_id"`
+		Records      map[string][]string `json:"records"`
+		Approved     map[string][]string `json:"approved"`
+		ApprovedBy   string              `json:"approved_by"`
+		Ignore       bool                `json:"ignore_addresses"`
+		Changes      []checks.DNSChange  `json:"changes"`
+		HostingAddrs []string            `json:"hosting_addrs"`
+	}
+	var detail struct{ DNS []view }
+	viewer := e.client().login("viewer@example.com")
+	viewer.get(fmt.Sprintf("/sites/%d", site), &detail)
+	if len(detail.DNS) != 2 {
+		t.Fatalf("dns views = %+v", detail.DNS)
+	}
+	h := detail.DNS[0]
+	if h.CheckID != host || len(h.Changes) != 1 || h.Changes[0].Set != "A" || !slices.Equal(h.HostingAddrs, []string{"203.0.113.10"}) {
+		t.Errorf("host view = %+v", h)
+	}
+	if z := detail.DNS[1]; z.Approved != nil || len(z.Changes) != 0 {
+		t.Errorf("zone without a baseline = %+v", z)
+	}
+
+	// Viewers can't approve; admins can, and the change disappears.
+	if code, _ := viewer.do("POST", fmt.Sprintf("/checks/%d/dns/accept", host), nil); code != 403 {
+		t.Errorf("viewer accept: %d", code)
+	}
+	admin := e.client().login("admin@example.com")
+	code, body := admin.do("POST", fmt.Sprintf("/checks/%d/dns/accept", host), nil)
+	var v view
+	json.Unmarshal(body, &v)
+	if code != 200 || len(v.Changes) != 0 || v.ApprovedBy != "admin@example.com" || !slices.Equal(v.Approved["A"], []string{"198.51.100.1"}) {
+		t.Errorf("accept: %d %s", code, body)
+	}
+	// Nothing to accept for a check that recorded no records.
+	if code, _ := admin.do("POST", fmt.Sprintf("/checks/%d/dns/accept", zone), nil); code != 409 {
+		t.Errorf("accept without records: %d", code)
+	}
+	code, body = admin.do("PATCH", fmt.Sprintf("/checks/%d/dns", host), map[string]bool{"ignore_addresses": true})
+	json.Unmarshal(body, &v)
+	if code != 200 || !v.Ignore {
+		t.Errorf("ignore addresses: %d %s", code, body)
 	}
 }

@@ -13,6 +13,112 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acceptDNSBaseline = `-- name: AcceptDNSBaseline :one
+UPDATE dns_baselines b SET records = c.detail->'records', approved_at = $1, approved_by = $2
+FROM checks c
+WHERE b.check_id = c.id AND c.id = $3 AND c.detail ? 'records' AND c.status IN ('ok', 'warn', 'fail')
+RETURNING b.check_id, b.records, b.approved_at, b.approved_by, b.ignore_addresses
+`
+
+type AcceptDNSBaselineParams struct {
+	At         time.Time `json:"at"`
+	ApprovedBy string    `json:"approved_by"`
+	CheckID    int64     `json:"check_id"`
+}
+
+// Approve what a DNS check sees now.
+func (q *Queries) AcceptDNSBaseline(ctx context.Context, arg AcceptDNSBaselineParams) (DnsBaseline, error) {
+	row := q.db.QueryRow(ctx, acceptDNSBaseline, arg.At, arg.ApprovedBy, arg.CheckID)
+	var i DnsBaseline
+	err := row.Scan(
+		&i.CheckID,
+		&i.Records,
+		&i.ApprovedAt,
+		&i.ApprovedBy,
+		&i.IgnoreAddresses,
+	)
+	return i, err
+}
+
+const dNSBaselinesForChecks = `-- name: DNSBaselinesForChecks :many
+SELECT check_id, records, approved_at, approved_by, ignore_addresses FROM dns_baselines WHERE check_id = ANY ($1::bigint[])
+`
+
+func (q *Queries) DNSBaselinesForChecks(ctx context.Context, checkIds []int64) ([]DnsBaseline, error) {
+	rows, err := q.db.Query(ctx, dNSBaselinesForChecks, checkIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DnsBaseline{}
+	for rows.Next() {
+		var i DnsBaseline
+		if err := rows.Scan(
+			&i.CheckID,
+			&i.Records,
+			&i.ApprovedAt,
+			&i.ApprovedBy,
+			&i.IgnoreAddresses,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dNSChecksWithBaselines = `-- name: DNSChecksWithBaselines :many
+SELECT c.id, c.type, c.target, c.status, c.detail, b.records AS approved, b.approved_at, b.approved_by, b.ignore_addresses
+FROM checks c JOIN dns_baselines b ON b.check_id = c.id
+WHERE c.active AND c.type IN ('dns', 'dns_zone') AND c.status IN ('ok', 'warn', 'fail')
+`
+
+type DNSChecksWithBaselinesRow struct {
+	ID              int64           `json:"id"`
+	Type            string          `json:"type"`
+	Target          string          `json:"target"`
+	Status          string          `json:"status"`
+	Detail          json.RawMessage `json:"detail"`
+	Approved        json.RawMessage `json:"approved"`
+	ApprovedAt      time.Time       `json:"approved_at"`
+	ApprovedBy      string          `json:"approved_by"`
+	IgnoreAddresses bool            `json:"ignore_addresses"`
+}
+
+// Active DNS checks with a usable current snapshot, and what was approved.
+func (q *Queries) DNSChecksWithBaselines(ctx context.Context) ([]DNSChecksWithBaselinesRow, error) {
+	rows, err := q.db.Query(ctx, dNSChecksWithBaselines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DNSChecksWithBaselinesRow{}
+	for rows.Next() {
+		var i DNSChecksWithBaselinesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Target,
+			&i.Status,
+			&i.Detail,
+			&i.Approved,
+			&i.ApprovedAt,
+			&i.ApprovedBy,
+			&i.IgnoreAddresses,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deactivateChecks = `-- name: DeactivateChecks :execrows
 UPDATE checks SET active = false
 WHERE active
@@ -31,6 +137,23 @@ func (q *Queries) DeactivateChecks(ctx context.Context, arg DeactivateChecksPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const ensureDNSBaseline = `-- name: EnsureDNSBaseline :exec
+INSERT INTO dns_baselines (check_id, records, approved_at) VALUES ($1, $2, $3)
+ON CONFLICT (check_id) DO NOTHING
+`
+
+type EnsureDNSBaselineParams struct {
+	CheckID int64           `json:"check_id"`
+	Records json.RawMessage `json:"records"`
+	At      time.Time       `json:"at"`
+}
+
+// The first complete snapshot of a DNS check is approved as it is.
+func (q *Queries) EnsureDNSBaseline(ctx context.Context, arg EnsureDNSBaselineParams) error {
+	_, err := q.db.Exec(ctx, ensureDNSBaseline, arg.CheckID, arg.Records, arg.At)
+	return err
 }
 
 const getCheck = `-- name: GetCheck :one
@@ -53,6 +176,34 @@ func (q *Queries) GetCheck(ctx context.Context, id int64) (Check, error) {
 		&i.Active,
 	)
 	return i, err
+}
+
+const hostingAddrsForDomain = `-- name: HostingAddrsForDomain :many
+SELECT DISTINCT a::text AS addr
+FROM sites st JOIN servers s ON s.id = st.server_id,
+     jsonb_array_elements_text(coalesce(s.host->'addrs', '[]'::jsonb)) AS a
+WHERE st.gone_at IS NULL AND $1::text = ANY (st.domains)
+`
+
+// Addresses the agents report on the servers that serve a hostname.
+func (q *Queries) HostingAddrsForDomain(ctx context.Context, domain string) ([]string, error) {
+	rows, err := q.db.Query(ctx, hostingAddrsForDomain, domain)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var addr string
+		if err := rows.Scan(&addr); err != nil {
+			return nil, err
+		}
+		items = append(items, addr)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertCheckRun = `-- name: InsertCheckRun :exec
@@ -137,6 +288,28 @@ func (q *Queries) ListLiveDomains(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setDNSIgnoreAddresses = `-- name: SetDNSIgnoreAddresses :one
+UPDATE dns_baselines SET ignore_addresses = $1 WHERE check_id = $2 RETURNING check_id, records, approved_at, approved_by, ignore_addresses
+`
+
+type SetDNSIgnoreAddressesParams struct {
+	IgnoreAddresses bool  `json:"ignore_addresses"`
+	CheckID         int64 `json:"check_id"`
+}
+
+func (q *Queries) SetDNSIgnoreAddresses(ctx context.Context, arg SetDNSIgnoreAddressesParams) (DnsBaseline, error) {
+	row := q.db.QueryRow(ctx, setDNSIgnoreAddresses, arg.IgnoreAddresses, arg.CheckID)
+	var i DnsBaseline
+	err := row.Scan(
+		&i.CheckID,
+		&i.Records,
+		&i.ApprovedAt,
+		&i.ApprovedBy,
+		&i.IgnoreAddresses,
+	)
+	return i, err
 }
 
 const updateCheckResult = `-- name: UpdateCheckResult :exec

@@ -1,6 +1,6 @@
 // Package checks runs external checks from the server against every live
-// site domain: uptime (HTTP), SSL certificate validity and expiry, and domain
-// registration expiry (RDAP, WHOIS fallback).
+// site domain: uptime (HTTP), SSL certificate validity and expiry, domain
+// registration expiry (RDAP, WHOIS fallback) and DNS records (dns.go).
 //
 // Checks only observe and record; deciding what is an alert is package alerts.
 package checks
@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/miekg/dns"
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/copanhq/copan/internal/server/db"
@@ -23,9 +24,11 @@ import (
 
 // Check types, as stored in checks.type.
 const (
-	TypeUptime = "uptime"
-	TypeSSL    = "ssl"
-	TypeDomain = "domain"
+	TypeUptime  = "uptime"
+	TypeSSL     = "ssl"
+	TypeDomain  = "domain"
+	TypeDNS     = "dns"      // a hostname's CNAME or A/AAAA records
+	TypeDNSZone = "dns_zone" // a registrable domain's delegation, MX, SPF, DMARC, CAA
 )
 
 // Result statuses, as stored in checks.status.
@@ -62,15 +65,23 @@ type Checker struct {
 	RDAPBootstrapURL string
 	WHOISRootServer  string // host:port of the IANA WHOIS server, for TLD referral
 
-	mu        sync.Mutex
-	bootstrap *rdapBootstrap
-	bootAt    time.Time
-	whoisRefs map[string]string // tld → whois server
+	// DNS checks (dns.go). New wires them to the network; tests replace them.
+	DNSExchange func(ctx context.Context, m *dns.Msg, server string) (*dns.Msg, error) // one query to "ip:port"
+	DNSAddrs    func(ctx context.Context, host string) ([]string, error)               // a nameserver's "ip:port" addresses
+	DNSTLD      func(ctx context.Context, tld string) ([]string, error)                // a TLD's nameservers as "ip:port"
+	NameExists  func(ctx context.Context, host string) (bool, error)                   // does a name resolve at all (recursive)
+	ZoneNS      func(ctx context.Context, zone string) (bool, error)                   // does the zone have NS records (recursive)
+
+	mu          sync.Mutex
+	bootstrap   *rdapBootstrap
+	bootAt      time.Time
+	whoisRefs   map[string]string // tld → whois server
+	delegations map[string]delegationCache
 }
 
 func New() *Checker {
 	d := &net.Dialer{Timeout: 10 * time.Second}
-	return &Checker{
+	c := &Checker{
 		Dial:             d.DialContext,
 		HTTP:             &http.Client{Timeout: 20 * time.Second},
 		Now:              time.Now,
@@ -80,7 +91,10 @@ func New() *Checker {
 		RDAPBootstrapURL: "https://data.iana.org/rdap/dns.json",
 		WHOISRootServer:  "whois.iana.org:43",
 		whoisRefs:        map[string]string{},
+		delegations:      map[string]delegationCache{},
 	}
+	c.dnsDefaults()
+	return c
 }
 
 // Run dispatches on the check type.
@@ -92,6 +106,10 @@ func (c *Checker) Run(ctx context.Context, typ, target string) Result {
 		return c.SSL(ctx, target)
 	case TypeDomain:
 		return c.Domain(ctx, target)
+	case TypeDNS:
+		return c.DNSHost(ctx, target)
+	case TypeDNSZone:
+		return c.DNSZone(ctx, target)
 	}
 	return Result{Status: StatusUnknown, Message: "unknown check type " + typ}
 }
@@ -112,6 +130,11 @@ func Interval(typ, status string) time.Duration {
 			return 24 * time.Hour
 		}
 		return 6 * time.Hour
+	case TypeDNS, TypeDNSZone:
+		if healthy || status == StatusWarn {
+			return 15 * time.Minute
+		}
+		return 5 * time.Minute // "broken" needs two failures in a row: confirm soon
 	}
 	return time.Hour
 }
@@ -125,8 +148,8 @@ func Due(c db.Check, now time.Time) bool {
 	return !now.Before(c.CheckedAt.Add(Interval(c.Type, c.Status) - 5*time.Second))
 }
 
-// Targets turns site domains into check targets: uptime and ssl for every
-// public hostname, domain expiry once per registrable domain. Names outside
+// Targets turns site domains into check targets: uptime, ssl and dns for
+// every public hostname, domain expiry and dns_zone once per registrable domain. Names outside
 // the public DNS (legacy.internal, *.local, localhost) are skipped: the
 // server can't reach them and no registry knows them.
 func Targets(domains []string) (targets, types []string) {
@@ -152,6 +175,8 @@ func Targets(domains []string) (targets, types []string) {
 		add(d, TypeUptime)
 		add(d, TypeSSL)
 		add(reg, TypeDomain)
+		add(d, TypeDNS)
+		add(reg, TypeDNSZone)
 	}
 	return targets, types
 }
@@ -181,6 +206,10 @@ func Store(ctx context.Context, q *db.Queries, check db.Check, r Result, at time
 	if err != nil || r.Detail == nil {
 		detail = []byte("{}")
 	}
+	// A DNS run that couldn't ask keeps the last records it saw, for the site page.
+	if (check.Type == TypeDNS || check.Type == TypeDNSZone) && r.Status == StatusUnknown && len(check.Detail) > 0 {
+		detail = check.Detail
+	}
 	if err := q.UpdateCheckResult(ctx, db.UpdateCheckResultParams{
 		ID: check.ID, Status: r.Status, Message: r.Message, Detail: detail, CheckedAt: &at,
 	}); err != nil {
@@ -193,7 +222,20 @@ func Store(ctx context.Context, q *db.Queries, check db.Check, r Result, at time
 	if r.HTTPStatus > 0 {
 		run.HttpStatus.Int32, run.HttpStatus.Valid = int32(r.HTTPStatus), true
 	}
-	return q.InsertCheckRun(ctx, run)
+	if err := q.InsertCheckRun(ctx, run); err != nil {
+		return err
+	}
+	// The first complete DNS snapshot becomes the approved baseline.
+	if (check.Type == TypeDNS || check.Type == TypeDNSZone) && r.Status != StatusUnknown {
+		if recs, ok := r.Detail["records"].(DNSRecords); ok {
+			b, err := json.Marshal(recs)
+			if err != nil {
+				return err
+			}
+			return q.EnsureDNSBaseline(ctx, db.EnsureDNSBaselineParams{CheckID: check.ID, Records: b, At: at})
+		}
+	}
+	return nil
 }
 
 func nonNil(s []string) []string {

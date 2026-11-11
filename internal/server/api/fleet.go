@@ -457,6 +457,11 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	dnsv, err := a.dnsViews(ctx, cs)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	pkgs, err := a.q.ListSitePackages(ctx, id)
 	if err != nil {
 		a.fail(w, r, err)
@@ -529,6 +534,7 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 		"gone_at":  s.GoneAt,
 		"detail":   json.RawMessage(s.Detail),
 		"checks":   cs,
+		"dns":      dnsv,
 		"packages": pv,
 		"vulns":    nonNilSlice(vs),
 		"deploys":  deploys,

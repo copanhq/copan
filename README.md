@@ -39,7 +39,7 @@ Problems become alerts: one per problem, with a recovery message when it's fixed
 | --- | --- |
 | Automatic site discovery from nginx, with stack and versions | App health from the framework libraries (`health_url` is stored but not polled) |
 | Lock files: `composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `requirements.txt`, `poetry.lock`, `uv.lock` | `bun.lockb` (binary), `Pipfile.lock` |
-| Uptime, SSL and domain expiry checks | DNS change tracking |
+| Uptime, SSL, domain expiry and DNS change checks | Content checks |
 | CVEs from OSV.dev with CVSS v3.1 and v4.0 scores, end-of-life from endoflife.date | Outdated packages and upgrade plans |
 | Alerts to Telegram, with a registry for more channels | Email alerts |
 | Dashboard with admin and viewer roles | Agent self-update |
@@ -62,6 +62,7 @@ Open these before you install. The dashboard itself loads nothing from third par
 | Your TLDs' RDAP servers | 443 | Domain expiry | Daily per domain | Domain checks show `unknown` |
 | Your TLDs' WHOIS servers | 43 | Domain expiry, for TLDs without RDAP | Daily per domain | Domain checks show `unknown` |
 | Every monitored site | 443, 80 | Uptime and SSL checks | Uptime every minute, SSL every 6 hours | **Sites are reported as down** |
+| Your TLDs' nameservers and your domains' nameservers | 53 (UDP and TCP) | DNS checks, asked directly instead of through a cache | Every 15 minutes | DNS checks show `unknown` |
 | Your DNS resolver | 53 | Name resolution | Always | All of the above fail |
 
 RDAP and WHOIS servers depend on your domains. Common ones:
@@ -77,7 +78,7 @@ RDAP and WHOIS servers depend on your domains. Common ones:
 | `.io` | WHOIS | `whois.nic.io` |
 | `.de` | WHOIS | `whois.denic.de` |
 
-The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host, run `whois -h whois.iana.org tm`. RDAP servers can redirect, so if you filter by hostname, the simplest rule is to allow outbound TCP 443, 80 and 43.
+The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host, run `whois -h whois.iana.org tm`. RDAP servers can redirect and nameservers differ per domain, so if you filter by hostname, the simplest rule is to allow outbound TCP 443, 80, 43 and 53, and UDP 53. DNS checks try UDP first and fall back to TCP. If something on the network answers DNS queries itself, DNS checks show `unknown` and say so, rather than reporting your domains as broken.
 
 `HTTPS_PROXY` is honoured for OSV, endoflife.date, Telegram and RDAP. Uptime, SSL and WHOIS always connect directly.
 
@@ -299,6 +300,11 @@ Add a channel in **Settings → Alert channels**. For Telegram, create a bot wit
 | Service failed | A watched systemd service has failed |
 | Vulnerable dependency | High or critical CVE in a direct dependency |
 | End of life | A runtime, framework or OS is past its end-of-life date |
+| Nameservers changed | The registry lists different nameservers than were approved (critical) |
+| DNS changed | A hostname's or domain's records differ from the approved ones; critical if the hostname no longer points at the server hosting the site |
+| DNS broken | No nameserver answers, a hostname doesn't exist, or a CNAME points at a name that doesn't resolve (2 runs in a row) |
+
+The first DNS check of a domain is approved as it is. After that, any difference stays an alert until an admin presses **Accept change** on the site page, or DNS goes back. For hostnames behind a load balancer or CDN whose addresses rotate, turn on **Ignore address changes**.
 
 Metrics and check history are kept for 90 days.
 

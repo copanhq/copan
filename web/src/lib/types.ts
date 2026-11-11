@@ -65,7 +65,7 @@ export type CheckStatus = "pending" | "ok" | "warn" | "fail" | "unknown";
 export interface Check {
   id: number;
   target: string;
-  type: "uptime" | "ssl" | "domain";
+  type: "uptime" | "ssl" | "domain" | "dns" | "dns_zone";
   status: CheckStatus;
   fail_count: number;
   message: string;
@@ -196,6 +196,7 @@ export interface SiteDetail {
     warnings?: string[];
   };
   checks: Check[];
+  dns: DNSView[];
   packages: SitePackage[];
   vulns: SiteVuln[];
   deploys: Deploy[];
@@ -272,4 +273,29 @@ export interface UserRow {
   disabled: boolean;
   created_at: string;
   last_login_at: string | null;
+}
+
+/** Record sets by name ("NS", "A", "MX", "SPF", …), values sorted. */
+export type DNSRecords = Record<string, string[]>;
+
+export interface DNSChange {
+  set: string;
+  added?: string[];
+  removed?: string[];
+}
+
+export interface DNSView {
+  check_id: number;
+  type: "dns" | "dns_zone";
+  target: string;
+  status: CheckStatus;
+  message: string;
+  checked_at: string | null;
+  records: DNSRecords | null;
+  approved: DNSRecords | null;
+  approved_at: string | null;
+  approved_by: string;
+  ignore_addresses: boolean;
+  changes: DNSChange[];
+  hosting_addrs: string[];
 }

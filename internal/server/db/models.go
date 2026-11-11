@@ -76,6 +76,14 @@ type Deploy struct {
 	NewHash    string    `json:"new_hash"`
 }
 
+type DnsBaseline struct {
+	CheckID         int64           `json:"check_id"`
+	Records         json.RawMessage `json:"records"`
+	ApprovedAt      time.Time       `json:"approved_at"`
+	ApprovedBy      string          `json:"approved_by"`
+	IgnoreAddresses bool            `json:"ignore_addresses"`
+}
+
 type Enrollment struct {
 	TokenHash []byte     `json:"token_hash"`
 	ServerID  int64      `json:"server_id"`
