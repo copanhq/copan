@@ -1,0 +1,358 @@
+<p align="center">
+  <img src="web/public/android-chrome-512.png" width="96" alt="Çopan logo">
+</p>
+
+<h1 align="center">Çopan</h1>
+
+<p align="center">Self-hosted monitoring for a fleet of Laravel, Django and Next.js sites.</p>
+
+Çopan ("shepherd" in Turkmen) gives you one dashboard that answers four questions across all your sites:
+
+- **What is down?** Uptime, SSL certificates, domain expiry, silent servers.
+- **What is out of date?** PHP, Node, Python, Laravel, Django, Next.js and OS versions against their end-of-life dates.
+- **What is vulnerable?** Every package from every lock file, checked against [OSV.dev](https://osv.dev).
+- **Where is package X?** Which sites run it, and in which version.
+
+Problems become alerts: one per problem, with a recovery message when it's fixed.
+
+## How it works
+
+```
+ your servers                                     your monitoring host
+┌───────────────────────────┐                    ┌───────────────────────────────┐
+│ copan-agent (systemd)     │  HTTPS, outbound   │ nginx → copan-server          │
+│  · CPU, memory, disk, net │ ─────────────────▶ │  · stores agent data          │
+│  · sites from nginx config│                    │  · uptime, SSL, domain checks │
+│  · lock files, versions   │                    │  · CVE and end-of-life sync   │
+│  · systemd service status │                    │  · alerts, dashboard          │
+└───────────────────────────┘                    │ Postgres + TimescaleDB        │
+                                                 └───────────────────────────────┘
+```
+
+- Agents only connect out, so they work behind NAT. The server never connects to an agent.
+- If the server is unreachable, the agent queues data on disk (up to 50 MB or 7 days) and sends it later.
+- The agent is a single static binary with read-only access to your sites.
+
+## Status
+
+| Works today | Not built yet |
+| --- | --- |
+| Automatic site discovery from nginx, with stack and versions | App health from the framework libraries (`health_url` is stored but not polled) |
+| Lock files: `composer.lock`, `package-lock.json`, `requirements.txt` | `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `poetry.lock`, `uv.lock` |
+| Uptime, SSL and domain expiry checks | DNS change tracking |
+| CVEs from OSV.dev, end-of-life from endoflife.date | CVSS v4 scores (advisories with only a v4 vector show no score) |
+| Alerts to Telegram, with a registry for more channels | Email alerts |
+| Dashboard with admin and viewer roles | Agent self-update |
+
+Alert channel secrets are stored unencrypted in Postgres, so protect the database accordingly.
+
+## Network access
+
+Open these before you install. The dashboard itself loads nothing from third parties.
+
+### From the Çopan server (outbound)
+
+| Host | Port | Used for | How often | If blocked |
+| --- | --- | --- | --- | --- |
+| `api.osv.dev` | 443 | Vulnerabilities (`/v1/querybatch`, `/v1/vulns/{id}`) | Hourly | Vulnerability data goes stale |
+| `endoflife.date` | 443 | End-of-life dates (`/api/v1/products/…`) | Daily | End-of-life data goes stale |
+| `api.telegram.org` | 443 | Telegram alerts | When an alert fires | Delivery is retried for a few hours, then marked failed |
+| `data.iana.org` | 443 | List of RDAP servers per TLD (`/rdap/dns.json`) | Daily | Domain checks show `unknown` |
+| `whois.iana.org` | 43 | Finds the WHOIS server for TLDs without RDAP | Once per TLD | Domain checks for those TLDs show `unknown` |
+| Your TLDs' RDAP servers | 443 | Domain expiry | Daily per domain | Domain checks show `unknown` |
+| Your TLDs' WHOIS servers | 43 | Domain expiry, for TLDs without RDAP | Daily per domain | Domain checks show `unknown` |
+| Every monitored site | 443, 80 | Uptime and SSL checks | Uptime every minute, SSL every 6 hours | **Sites are reported as down** |
+| Your DNS resolver | 53 | Name resolution | Always | All of the above fail |
+
+RDAP and WHOIS servers depend on your domains. Common ones:
+
+| TLD | Protocol | Host |
+| --- | --- | --- |
+| `.com`, `.net` | RDAP | `rdap.verisign.com` |
+| `.org` | RDAP | `rdap.publicinterestregistry.org` |
+| `.dev` | RDAP | `pubapi.registry.google` |
+| `.uk` | RDAP | `rdap.nominet.uk` |
+| `.tm` | WHOIS | `whois.nic.tm` |
+| `.ru` | WHOIS | `whois.tcinet.ru` |
+| `.io` | WHOIS | `whois.nic.io` |
+| `.de` | WHOIS | `whois.denic.de` |
+
+The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host, run `whois -h whois.iana.org tm`. RDAP servers can redirect, so if you filter by hostname, the simplest rule is to allow outbound TCP 443, 80 and 43.
+
+`HTTPS_PROXY` is honoured for OSV, endoflife.date, Telegram and RDAP. Uptime, SSL and WHOIS always connect directly.
+
+### To the Çopan server (inbound)
+
+| Port | From | Used for |
+| --- | --- | --- |
+| 443 | Every agent, and dashboard users | Agent data, `/install.sh`, `/download/*`, the dashboard |
+
+`copan-server` listens on `127.0.0.1:8080` behind nginx. Keep Postgres private.
+
+### From each monitored server (outbound)
+
+| Host | Port | Used for |
+| --- | --- | --- |
+| Your Çopan server, e.g. `monitor.example.com` | 443 | Install script, agent binary and all agent data |
+| Your DNS resolver | 53 | Resolving the Çopan server |
+
+The agent contacts nothing else, and no inbound port is needed.
+
+### Only when building from source
+
+`proxy.golang.org`, `sum.golang.org` and `registry.npmjs.org` on port 443, plus Docker Hub if you use the Docker database below. You can build on another machine and copy the binaries over.
+
+## Try it locally
+
+You need Go 1.27+, Node 24+ and Docker.
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+```bash
+(cd web && npm ci && npm run build) && mkdir -p bin && go build -o bin/copan-server ./cmd/copan-server
+```
+
+```bash
+export COPAN_DATABASE_URL='postgres://postgres:copan@127.0.0.1:55432/copan?sslmode=disable' COPAN_PUBLIC_URL=http://127.0.0.1:8080
+```
+
+```bash
+bin/copan-server migrate
+```
+
+Create the first admin. There is no default account, and you'll be asked for a password of at least 10 characters:
+
+```bash
+bin/copan-server user add --email admin@example.com --name Admin --role admin
+```
+
+```bash
+bin/copan-server serve
+```
+
+Open <http://127.0.0.1:8080>.
+
+## Install in production
+
+### 1. Build
+
+Build on any machine with Go and Node:
+
+```bash
+(cd web && npm ci && npm run build)
+mkdir -p bin
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o bin/copan-server ./cmd/copan-server
+for arch in amd64 arm64; do
+  CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o bin/copan-agent-linux-$arch ./cmd/copan-agent
+  (cd bin && sha256sum copan-agent-linux-$arch > copan-agent-linux-$arch.sha256)
+done
+```
+
+Copy `bin/copan-server` to `/usr/local/bin/` on the monitoring host, and the `copan-agent-linux-*` files to `/var/lib/copan-server/dist/` (create it first). The server hands those to new agents.
+
+### 2. Database
+
+Install Postgres with the [TimescaleDB](https://docs.timescale.com/self-hosted/latest/install/) extension. Then, as the Postgres superuser:
+
+```sql
+CREATE ROLE copan LOGIN PASSWORD 'choose-a-password';
+CREATE DATABASE copan OWNER copan;
+\c copan
+CREATE EXTENSION timescaledb;
+```
+
+### 3. Service
+
+Create the service user:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin copan-server
+```
+
+`/etc/copan-server/env` (owner `root:copan-server`, mode `0640`):
+
+```ini
+COPAN_DATABASE_URL=postgres://copan:choose-a-password@127.0.0.1:5432/copan?sslmode=disable
+COPAN_PUBLIC_URL=https://monitor.example.com
+```
+
+`/etc/systemd/system/copan-server.service`:
+
+```ini
+[Unit]
+Description=Çopan monitoring server
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=copan-server
+EnvironmentFile=/etc/copan-server/env
+ExecStart=/usr/local/bin/copan-server serve --migrate
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now copan-server
+```
+
+### 4. nginx
+
+Agents require HTTPS. The `True-Client-IP` line matters: the server trusts that header first, so nginx must overwrite it or clients could dodge the login rate limit.
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name monitor.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/monitor.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/monitor.example.com/privkey.pem;
+
+    client_max_body_size 16m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header True-Client-IP $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+```
+
+### 5. First admin
+
+```bash
+sudo sh -c 'set -a; . /etc/copan-server/env; exec copan-server user add --email admin@example.com --name Admin --role admin'
+```
+
+## Add a server to monitor
+
+In the dashboard, open **Settings → Servers**, enter a name and press **Add**. Run the command it shows on that server:
+
+```bash
+curl -fsSL https://monitor.example.com/install.sh | sudo sh -s -- --server https://monitor.example.com --enroll enroll_XXXXXXXX
+```
+
+The token works once and expires in 1 hour. Useful options:
+
+| Option | Meaning |
+| --- | --- |
+| `--groups www-data,deploy` | Extra groups, so the agent can read your app directories |
+| `--binary PATH` | Install a local binary instead of downloading it |
+| `--uninstall` | Remove the service and binary, keeping config and data |
+| `--uninstall --purge` | Also remove the config, data and `copan` user |
+
+To upgrade, run the same `curl … | sudo sh` without arguments.
+
+### Agent configuration
+
+Sites are discovered from nginx automatically. Edit `/etc/copan/agent.yaml` only to correct discovery or add what it can't find, such as a Next.js app behind `proxy_pass`:
+
+```yaml
+server_url: https://monitor.example.com
+
+sites:
+  - domain: shop.example.com
+    path: /var/www/shop-front
+    stack: nextjs        # laravel, django or nextjs
+    runtime:
+      node: "20.11"
+
+services:
+  watch:
+    - laravel-horizon    # added to the built-in list (nginx, php*-fpm, postgresql, redis, …)
+  ignore:
+    - docker
+```
+
+See [deploy/agent.yaml](deploy/agent.yaml) for every option. To see what the agent finds without sending anything:
+
+```bash
+sudo -u copan copan-agent scan
+```
+
+## Alerts
+
+Add a channel in **Settings → Alert channels**. For Telegram, create a bot with [@BotFather](https://t.me/BotFather) and add it to your chat. Until a channel exists, alerts appear in the dashboard but aren't sent anywhere.
+
+| Alert | Fires when |
+| --- | --- |
+| Site down | 2 failed uptime checks in a row |
+| SSL expiring | Certificate expires in under 14 days |
+| Domain expiring | Registration expires in under 30 days |
+| Agent silent | No report for 3 minutes |
+| Disk full | Over 85% (warning), over 95% (critical) |
+| High load | Load above 2× CPU cores for 10 minutes |
+| Service failed | A watched systemd service has failed |
+| Vulnerable dependency | High or critical CVE in a direct dependency |
+| End of life | A runtime, framework or OS is past its end-of-life date |
+
+Metrics and check history are kept for 90 days.
+
+## Command line
+
+`copan-server` reads the same environment variables as the service:
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `COPAN_DATABASE_URL` | Postgres connection string | Required |
+| `COPAN_PUBLIC_URL` | URL agents use to reach this server | |
+| `COPAN_LISTEN` | Listen address | `127.0.0.1:8080` |
+| `COPAN_DOWNLOAD_DIR` | Agent binaries for `/download` | `/var/lib/copan-server/dist` |
+
+| Command | What it does |
+| --- | --- |
+| `copan-server serve [--migrate]` | Run the server and background jobs |
+| `copan-server migrate` | Apply database migrations |
+| `copan-server enroll --name web-01` | Add a server and print its one-time token |
+| `copan-server user add\|list\|passwd\|role\|disable\|enable\|remove` | Manage dashboard users |
+| `copan-server channel add\|list\|test\|enable\|disable\|remove\|types` | Manage alert channels |
+| `copan-server alerts [--all]` | Show alerts |
+| `copan-server checks` | Show external check results |
+| `copan-server vulns [sync]` | Show vulnerabilities, or query OSV now |
+| `copan-server eol [sync]` | Show end-of-life status, or refresh now |
+| `copan-server packages --name laravel/framework` | Show where a package is used |
+
+## Development
+
+```
+cmd/            copan-server and copan-agent entry points
+internal/agent  collectors, nginx parser, lock files, disk queue
+internal/server ingest, checks, vulns, alerts, notify, jobs, API, auth
+proto/, gen/    agent protocol (ConnectRPC) and generated code
+migrations/     goose SQL migrations (embedded)
+queries/        sqlc SQL queries
+web/            React dashboard, embedded with go:embed
+deploy/         install script, agent systemd unit, dev database
+```
+
+Run the tests against the Docker database:
+
+```bash
+COPAN_TEST_DATABASE_URL='postgres://postgres:copan@127.0.0.1:55432/postgres?sslmode=disable' go test ./...
+```
+
+Regenerate code after changing `proto/` or `queries/`:
+
+```bash
+go tool buf generate && go tool sqlc generate
+```
+
+Run the dashboard with hot reload against a running server:
+
+```bash
+cd web && COPAN_API=http://127.0.0.1:8080 npm run dev
+```

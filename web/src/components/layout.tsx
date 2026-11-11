@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Boxes,
+  ChevronDown,
   Gauge,
   Globe,
   HardDrive,
@@ -12,7 +13,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { Logo, Wordmark } from "@/components/brand";
+import { Lockup } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
@@ -65,9 +66,8 @@ export function Layout() {
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <aside className="relative flex shrink-0 flex-col bg-sidebar text-sidebar-foreground md:sticky md:top-0 md:h-screen md:w-56">
-        <div className="flex items-center gap-2.5 px-4 py-3 md:py-5">
-          <Logo className="size-9 ring-1 ring-sidebar-border rounded-xl" />
-          <Wordmark className="text-xl text-white" />
+        <div className="px-4 py-3 md:py-5">
+          <Lockup className="h-9" />
         </div>
         <nav className="flex gap-0.5 overflow-x-auto px-2 pb-2 md:flex-1 md:flex-col md:overflow-visible md:pb-0">
           {nav.map(({ to, label, icon: Icon, end }) => (
@@ -171,18 +171,21 @@ export function NativeSelect({
   "aria-label"?: string;
 }) {
   return (
-    <select
-      aria-label={ariaLabel}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className={cn("h-8 rounded-lg border border-input bg-card px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50", className)}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <div className={cn("relative inline-flex", className)}>
+      <select
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8 w-full appearance-none rounded-lg border border-input bg-card pr-8 pl-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+    </div>
   );
 }
 

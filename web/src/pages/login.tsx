@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { Logo, Wordmark } from "@/components/brand";
+import { Lockup } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -36,9 +36,8 @@ export function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-ink p-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-3">
-          <Logo className="size-16 rounded-2xl ring-1 ring-sidebar-border" />
-          <Wordmark className="text-3xl text-paper" />
+        <div className="mb-8 flex justify-center">
+          <Lockup stacked className="h-36" />
         </div>
         <Card>
           <CardContent>
