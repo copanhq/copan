@@ -50,3 +50,40 @@ SELECT sv.id, sv.vuln_id, p.ecosystem, p.name, p.version, sv.direct, sv.dev,
 FROM site_vulns sv JOIN packages p ON p.id = sv.package_id
 WHERE sv.site_id = @site_id
 ORDER BY sv.opened_at, sv.id;
+
+-- name: SiteVulnHistory :many
+-- A site's exposures that are open or ended since @since, latest first.
+SELECT sv.id, sv.vuln_id, v.aliases, v.severity, v.summary, v.url,
+       p.ecosystem, p.name, p.version, sv.direct, sv.dev,
+       sv.opened_at, sv.closed_at, sv.close_reason, sv.backfilled
+FROM site_vulns sv
+JOIN vulns v ON v.id = sv.vuln_id
+JOIN packages p ON p.id = sv.package_id
+WHERE sv.site_id = @site_id AND (sv.closed_at IS NULL OR sv.closed_at >= @since::timestamptz)
+ORDER BY sv.closed_at DESC NULLS FIRST, sv.opened_at DESC, sv.id DESC;
+
+-- name: FixedVulnStats :one
+-- Vulnerabilities fixed on sites since @since: (site, CVE) pairs whose
+-- exposure ended by an upgrade or removal and has not come back. One CVE
+-- from several databases (GHSA, PYSEC, ...) counts once, as vulns.DisplayID
+-- does. Same scope as the overview: direct, non-dev, @severities.
+-- Time to fix runs from the first opening to the last close of the pair; a
+-- pair with a backfilled row has no known start and is left out of it.
+WITH r AS (
+    SELECT sv.site_id, sv.opened_at, sv.closed_at, sv.close_reason, sv.backfilled,
+           coalesce((SELECT x.a FROM unnest(array_prepend(v.id, v.aliases)) WITH ORDINALITY AS x(a, i)
+                     WHERE x.a LIKE 'CVE-%' ORDER BY x.i LIMIT 1), v.id) AS vuln
+    FROM site_vulns sv JOIN vulns v ON v.id = sv.vuln_id AND v.withdrawn_at IS NULL
+    WHERE v.severity = ANY (@severities::text[]) AND sv.direct AND NOT sv.dev
+), pairs AS (
+    SELECT min(opened_at) AS first_opened, max(closed_at) AS last_closed,
+           bool_or(closed_at IS NULL) AS still_open, bool_or(backfilled) AS backfilled,
+           (array_agg(close_reason ORDER BY closed_at DESC))[1] AS last_reason
+    FROM r GROUP BY site_id, vuln
+)
+SELECT count(*)::int AS fixed,
+       count(*) FILTER (WHERE NOT backfilled)::int AS timed,
+       coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM last_closed - first_opened))
+                FILTER (WHERE NOT backfilled), 0)::float8 AS median_seconds
+FROM pairs
+WHERE NOT still_open AND last_reason IN ('upgraded', 'removed') AND last_closed >= @since::timestamptz;

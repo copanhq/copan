@@ -45,7 +45,12 @@ export function date(iso: string | null | undefined): string {
 
 export function duration(fromIso: string, toIso?: string | null): string {
   const ms = (toIso ? new Date(toIso).getTime() : Date.now()) - new Date(fromIso).getTime();
-  const m = Math.round(ms / 60000);
+  return span(ms / 1000);
+}
+
+/** A length of time in seconds, as "45m", "5h 12m" or "3d 4h". */
+export function span(seconds: number): string {
+  const m = Math.round(seconds / 60);
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
   if (h < 48) return `${h}h ${m % 60}m`;

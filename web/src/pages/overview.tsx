@@ -9,7 +9,7 @@ import { Meter, ServerStatusBadge, SeverityBadge } from "@/components/status";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago } from "@/lib/format";
+import { ago, span } from "@/lib/format";
 import type { Overview } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -76,7 +76,15 @@ export function OverviewPage() {
           icon={ShieldAlert}
           label="Vulnerabilities"
           value={o.vulns.critical + o.vulns.high}
-          note={`${o.vulns.critical} critical, in ${o.vulns.packages} package ${o.vulns.packages === 1 ? "version" : "versions"}`}
+          note={
+            <>
+              <div>{`${o.vulns.critical} critical, in ${o.vulns.packages} package ${o.vulns.packages === 1 ? "version" : "versions"}`}</div>
+              <div>
+                {o.vulns.fixed_30d} fixed in 30 days
+                {o.vulns.median_fix_seconds != null && ` · median ${span(o.vulns.median_fix_seconds)}`}
+              </div>
+            </>
+          }
           danger={o.vulns.critical > 0}
         />
         <Stat to="/eol" icon={Hourglass} label="End of life" value={o.eol.ended} note={`${o.eol.soon} ending soon`} danger={o.eol.ended > 0} />

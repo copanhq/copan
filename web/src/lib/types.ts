@@ -57,7 +57,7 @@ export interface Overview {
   servers: { total: number; online: number; silent: number; pending: number };
   sites: number;
   alerts: { critical: number; warning: number };
-  vulns: { critical: number; high: number; packages: number };
+  vulns: { critical: number; high: number; packages: number; fixed_30d: number; median_fix_seconds: number | null };
   eol: { ended: number; soon: number };
   uptime: { up: number; down: number; total: number };
   server_list: ServerSummary[];
@@ -171,6 +171,28 @@ export interface SiteVuln {
   fixed_in: string[];
   direct: boolean;
   dev: boolean;
+}
+/** A site exposed to a vulnerability through one package version; closed_at null while it lasts. */
+export interface Exposure {
+  id: number;
+  vuln: string;
+  osv_id: string;
+  severity: string;
+  summary: string;
+  url: string;
+  ecosystem: string;
+  package: string;
+  version: string;
+  direct: boolean;
+  dev: boolean;
+  opened_at: string;
+  closed_at: string | null;
+  close_reason?: "upgraded" | "removed" | "withdrawn" | "site_gone";
+  backfilled: boolean;
+}
+export interface VulnHistory {
+  since: string;
+  exposures: Exposure[];
 }
 export interface SitePackage {
   ecosystem: string;

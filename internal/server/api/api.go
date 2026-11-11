@@ -56,6 +56,7 @@ func (a *API) Handler() http.Handler {
 		r.Get("/sites", a.sites)
 		r.Get("/sites/{id}", a.site)
 		r.Get("/sites/{id}/deploys", a.siteDeploys)
+		r.Get("/sites/{id}/vulns/history", a.siteVulnHistory)
 		r.Get("/checks/{id}/runs", a.checkRuns)
 		r.Get("/alerts", a.alerts)
 		r.Get("/vulns", a.vulns)

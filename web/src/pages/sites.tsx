@@ -8,6 +8,7 @@ import { Link, useParams } from "react-router";
 import { TimeChart } from "@/components/charts";
 import { DeploysCard } from "@/components/deploys";
 import { DNSCard } from "@/components/dns";
+import { VulnHistoryCard } from "@/components/vulnhistory";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { CheckBadge, EOLBadge, SeverityBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
@@ -270,6 +271,8 @@ export function SitePage() {
           )}
         </CardContent>
       </Card>
+
+      <VulnHistoryCard siteId={id!} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

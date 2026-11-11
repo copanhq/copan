@@ -49,6 +49,51 @@ func (q *Queries) CloseSiteVulns(ctx context.Context, arg CloseSiteVulnsParams) 
 	return result.RowsAffected(), nil
 }
 
+const fixedVulnStats = `-- name: FixedVulnStats :one
+WITH r AS (
+    SELECT sv.site_id, sv.opened_at, sv.closed_at, sv.close_reason, sv.backfilled,
+           coalesce((SELECT x.a FROM unnest(array_prepend(v.id, v.aliases)) WITH ORDINALITY AS x(a, i)
+                     WHERE x.a LIKE 'CVE-%' ORDER BY x.i LIMIT 1), v.id) AS vuln
+    FROM site_vulns sv JOIN vulns v ON v.id = sv.vuln_id AND v.withdrawn_at IS NULL
+    WHERE v.severity = ANY ($2::text[]) AND sv.direct AND NOT sv.dev
+), pairs AS (
+    SELECT min(opened_at) AS first_opened, max(closed_at) AS last_closed,
+           bool_or(closed_at IS NULL) AS still_open, bool_or(backfilled) AS backfilled,
+           (array_agg(close_reason ORDER BY closed_at DESC))[1] AS last_reason
+    FROM r GROUP BY site_id, vuln
+)
+SELECT count(*)::int AS fixed,
+       count(*) FILTER (WHERE NOT backfilled)::int AS timed,
+       coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM last_closed - first_opened))
+                FILTER (WHERE NOT backfilled), 0)::float8 AS median_seconds
+FROM pairs
+WHERE NOT still_open AND last_reason IN ('upgraded', 'removed') AND last_closed >= $1::timestamptz
+`
+
+type FixedVulnStatsParams struct {
+	Since      time.Time `json:"since"`
+	Severities []string  `json:"severities"`
+}
+
+type FixedVulnStatsRow struct {
+	Fixed         int32   `json:"fixed"`
+	Timed         int32   `json:"timed"`
+	MedianSeconds float64 `json:"median_seconds"`
+}
+
+// Vulnerabilities fixed on sites since @since: (site, CVE) pairs whose
+// exposure ended by an upgrade or removal and has not come back. One CVE
+// from several databases (GHSA, PYSEC, ...) counts once, as vulns.DisplayID
+// does. Same scope as the overview: direct, non-dev, @severities.
+// Time to fix runs from the first opening to the last close of the pair; a
+// pair with a backfilled row has no known start and is left out of it.
+func (q *Queries) FixedVulnStats(ctx context.Context, arg FixedVulnStatsParams) (FixedVulnStatsRow, error) {
+	row := q.db.QueryRow(ctx, fixedVulnStats, arg.Since, arg.Severities)
+	var i FixedVulnStatsRow
+	err := row.Scan(&i.Fixed, &i.Timed, &i.MedianSeconds)
+	return i, err
+}
+
 const listSiteVulnRows = `-- name: ListSiteVulnRows :many
 SELECT sv.id, sv.vuln_id, p.ecosystem, p.name, p.version, sv.direct, sv.dev,
        sv.opened_at, sv.closed_at, sv.close_reason, sv.backfilled
@@ -150,4 +195,75 @@ func (q *Queries) OpenSiteVulns(ctx context.Context, arg OpenSiteVulnsParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const siteVulnHistory = `-- name: SiteVulnHistory :many
+SELECT sv.id, sv.vuln_id, v.aliases, v.severity, v.summary, v.url,
+       p.ecosystem, p.name, p.version, sv.direct, sv.dev,
+       sv.opened_at, sv.closed_at, sv.close_reason, sv.backfilled
+FROM site_vulns sv
+JOIN vulns v ON v.id = sv.vuln_id
+JOIN packages p ON p.id = sv.package_id
+WHERE sv.site_id = $1 AND (sv.closed_at IS NULL OR sv.closed_at >= $2::timestamptz)
+ORDER BY sv.closed_at DESC NULLS FIRST, sv.opened_at DESC, sv.id DESC
+`
+
+type SiteVulnHistoryParams struct {
+	SiteID int64     `json:"site_id"`
+	Since  time.Time `json:"since"`
+}
+
+type SiteVulnHistoryRow struct {
+	ID          int64       `json:"id"`
+	VulnID      string      `json:"vuln_id"`
+	Aliases     []string    `json:"aliases"`
+	Severity    string      `json:"severity"`
+	Summary     string      `json:"summary"`
+	Url         string      `json:"url"`
+	Ecosystem   string      `json:"ecosystem"`
+	Name        string      `json:"name"`
+	Version     string      `json:"version"`
+	Direct      bool        `json:"direct"`
+	Dev         bool        `json:"dev"`
+	OpenedAt    time.Time   `json:"opened_at"`
+	ClosedAt    *time.Time  `json:"closed_at"`
+	CloseReason pgtype.Text `json:"close_reason"`
+	Backfilled  bool        `json:"backfilled"`
+}
+
+// A site's exposures that are open or ended since @since, latest first.
+func (q *Queries) SiteVulnHistory(ctx context.Context, arg SiteVulnHistoryParams) ([]SiteVulnHistoryRow, error) {
+	rows, err := q.db.Query(ctx, siteVulnHistory, arg.SiteID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SiteVulnHistoryRow{}
+	for rows.Next() {
+		var i SiteVulnHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VulnID,
+			&i.Aliases,
+			&i.Severity,
+			&i.Summary,
+			&i.Url,
+			&i.Ecosystem,
+			&i.Name,
+			&i.Version,
+			&i.Direct,
+			&i.Dev,
+			&i.OpenedAt,
+			&i.ClosedAt,
+			&i.CloseReason,
+			&i.Backfilled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -430,6 +430,93 @@ func TestSiteDeploys(t *testing.T) {
 	}
 }
 
+func TestVulnHistoryAndFixedStats(t *testing.T) {
+	e := setup(t)
+	_, site := seedFleet(e)
+	c := e.client().login("viewer@example.com")
+	now := time.Now()
+	ago := func(days float64) time.Time { return now.Add(-time.Duration(days * 24 * float64(time.Hour))) }
+
+	e.exec(`INSERT INTO vulns (id, aliases, severity, fetched_at, withdrawn_at) VALUES
+		('PHSA-y', '{CVE-2024-1}', 'critical', now(), NULL), ('GHSA-c', '{}', 'high', now(), NULL),
+		('GHSA-d', '{}', 'critical', now(), NULL), ('GHSA-e', '{}', 'critical', now(), NULL),
+		('GHSA-f', '{}', 'critical', now(), NULL), ('GHSA-g', '{}', 'low', now(), NULL),
+		('GHSA-h', '{}', 'critical', now(), NULL), ('GHSA-i', '{}', 'critical', now(), now()),
+		('GHSA-j', '{}', 'critical', now(), NULL)`)
+	// row inserts one exposure of the seeded laravel package; closed < 0: open.
+	row := func(vuln string, opened, closed float64, reason string, backfilled, dev bool) {
+		var cl *time.Time
+		var re *string
+		if closed >= 0 {
+			t := ago(closed)
+			cl, re = &t, &reason
+		}
+		e.exec(`INSERT INTO site_vulns (site_id, vuln_id, package_id, direct, dev, opened_at, closed_at, close_reason, backfilled)
+			VALUES ($1, $2, 1, true, $3, $4, $5, $6, $7)`, site, vuln, dev, ago(opened), cl, re, backfilled)
+	}
+	// Fixed: CVE-2024-1 through two advisories and a bump that stayed
+	// vulnerable, open 10 days in all; and a backfilled one (no known start).
+	row("GHSA-x", 10, 8, "upgraded", false, false)
+	row("GHSA-x", 8, 2, "upgraded", false, false)
+	row("PHSA-y", 9, 3, "removed", false, false)
+	row("GHSA-c", 40, 5, "removed", true, false)
+	// Not fixed: still open after a bump; withdrawn; fixed before the
+	// window; low; dev; advisory since withdrawn; site gone.
+	row("GHSA-d", 20, 0.5, "upgraded", false, false)
+	row("GHSA-d", 0.5, -1, "", false, false)
+	row("GHSA-e", 20, 6, "withdrawn", false, false)
+	row("GHSA-f", 60, 40, "upgraded", false, false)
+	row("GHSA-g", 20, 2, "upgraded", false, false)
+	row("GHSA-h", 20, 2, "upgraded", false, true)
+	row("GHSA-i", 20, 2, "upgraded", false, false)
+	row("GHSA-j", 20, 4, "site_gone", false, false)
+
+	var o struct {
+		Vulns struct {
+			Fixed30d         int      `json:"fixed_30d"`
+			MedianFixSeconds *float64 `json:"median_fix_seconds"`
+		}
+	}
+	c.get("/overview", &o)
+	if o.Vulns.Fixed30d != 2 || o.Vulns.MedianFixSeconds == nil || *o.Vulns.MedianFixSeconds != 8*24*3600 {
+		t.Errorf("fixed = %d, median = %v; want 2 and 8 days", o.Vulns.Fixed30d, o.Vulns.MedianFixSeconds)
+	}
+
+	var h struct{ Exposures []exposureView }
+	c.get(fmt.Sprintf("/sites/%d/vulns/history?days=30", site), &h)
+	if len(h.Exposures) != 11 {
+		t.Fatalf("history rows = %d, want 11 (all but the one closed 40 days ago)", len(h.Exposures))
+	}
+	if first := h.Exposures[0]; first.OSVID != "GHSA-d" || first.ClosedAt != nil {
+		t.Errorf("first row = %+v, want the open one", first)
+	}
+	if second := h.Exposures[1]; second.OSVID != "GHSA-d" || second.CloseReason != "upgraded" {
+		t.Errorf("second row = %+v, want the latest closed", second)
+	}
+	for _, x := range h.Exposures {
+		if x.OSVID == "PHSA-y" && (x.Vuln != "CVE-2024-1" || x.CloseReason != "removed") {
+			t.Errorf("PHSA-y row = %+v", x)
+		}
+		if x.OSVID == "GHSA-c" && !x.Backfilled {
+			t.Errorf("GHSA-c not marked backfilled")
+		}
+	}
+	c.get(fmt.Sprintf("/sites/%d/vulns/history?days=1", site), &h)
+	if len(h.Exposures) != 2 {
+		t.Errorf("history for 1 day = %d rows, want 2", len(h.Exposures))
+	}
+
+	for path, want := range map[string]int{
+		"/sites/99999/vulns/history":                          404,
+		fmt.Sprintf("/sites/%d/vulns/history?days=0", site):   400,
+		fmt.Sprintf("/sites/%d/vulns/history?days=366", site): 400,
+	} {
+		if code, _ := c.do("GET", path, nil); code != want {
+			t.Errorf("GET %s: %d, want %d", path, code, want)
+		}
+	}
+}
+
 func TestEnrollAndDeleteServer(t *testing.T) {
 	e := setup(t)
 	c := e.client().login("admin@example.com")

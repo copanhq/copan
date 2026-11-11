@@ -103,6 +103,10 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 			Critical int `json:"critical"`
 			High     int `json:"high"`
 			Packages int `json:"packages"` // vulnerable package versions
+			// Fixed on sites in the last 30 days, same scope; median time to
+			// fix them, null while none has a known start.
+			Fixed30d         int      `json:"fixed_30d"`
+			MedianFixSeconds *float64 `json:"median_fix_seconds"`
 		} `json:"vulns"`
 		EOL struct {
 			Ended int `json:"ended"`
@@ -157,6 +161,17 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp.Vulns.Packages = len(pkgs)
+	fixed, err := a.q.FixedVulnStats(ctx, db.FixedVulnStatsParams{
+		Since: a.Now().AddDate(0, 0, -30), Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh},
+	})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	resp.Vulns.Fixed30d = int(fixed.Fixed)
+	if fixed.Timed > 0 {
+		resp.Vulns.MedianFixSeconds = &fixed.MedianSeconds
+	}
 
 	fleet, err := vulns.FleetEOL(ctx, a.q, a.Now())
 	if err != nil {
