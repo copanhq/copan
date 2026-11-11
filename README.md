@@ -40,7 +40,7 @@ Problems become alerts: one per problem, with a recovery message when it's fixed
 | Automatic site discovery from nginx, with stack and versions | App health from the framework libraries (`health_url` is stored but not polled) |
 | Lock files: `composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `requirements.txt`, `poetry.lock`, `uv.lock` | `bun.lockb` (binary), `Pipfile.lock` |
 | Uptime, SSL and domain expiry checks | DNS change tracking |
-| CVEs from OSV.dev, end-of-life from endoflife.date | CVSS v4 scores (advisories with only a v4 vector show no score) |
+| CVEs from OSV.dev with CVSS v3.1 and v4.0 scores, end-of-life from endoflife.date | Outdated packages and upgrade plans |
 | Alerts to Telegram, with a registry for more channels | Email alerts |
 | Dashboard with admin and viewer roles | Agent self-update |
 

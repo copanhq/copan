@@ -171,17 +171,27 @@ func (o *OSV) do(ctx context.Context, method, path string, body, out any) error 
 }
 
 // SeverityOf rates an advisory: the database's own rating first (GitHub
-// advisories have one), else the CVSS v3 vector's score.
+// advisories have one), else the CVSS score. The score comes from the v3
+// vector when there is one (most tools still show v3), else from the v4 vector.
 func SeverityOf(a *Advisory) (severity string, score float64, hasScore bool) {
+	var v4 float64
 	for _, s := range a.Severity {
-		if strings.HasPrefix(s.Score, "CVSS:3.") {
-			// A 0.0 v3 score next to a database rating means the v3 vector
-			// doesn't describe the issue (seen: C:N/I:N/A:N with a v4 VI:H and
-			// a HIGH rating). Showing 0.0 would mislead, so treat it as no score.
+		// A 0.0 score next to a database rating means the vector doesn't
+		// describe the issue (seen: v3 C:N/I:N/A:N with a v4 VI:H and a HIGH
+		// rating). Showing 0.0 would mislead, so treat it as no score.
+		switch {
+		case strings.HasPrefix(s.Score, "CVSS:3."):
 			if v, err := CVSS3BaseScore(s.Score); err == nil && v > 0 {
 				score, hasScore = v, true
 			}
+		case strings.HasPrefix(s.Score, "CVSS:4.0/"):
+			if v, err := CVSS4Score(s.Score); err == nil && v > 0 {
+				v4 = v
+			}
 		}
+	}
+	if !hasScore && v4 > 0 {
+		score, hasScore = v4, true
 	}
 	rated := a.DatabaseSpecific.Severity
 	for _, af := range a.Affected {

@@ -91,6 +91,26 @@ func TestAdvisoryHelpers(t *testing.T) {
 	if sev, _, ok := SeverityOf(zero); sev != SeverityHigh || ok {
 		t.Errorf("zero score: %s has-score=%v", sev, ok)
 	}
+
+	const v3 = "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"                    // 8.8
+	const v4 = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" // 9.3
+	for _, tt := range []struct {
+		name, js string
+		sev      string
+		score    float64
+		ok       bool
+	}{
+		{"v4 only, no rating: the v4 score rates it", `{"id": "A", "severity": [{"type": "CVSS_V4", "score": "` + v4 + `"}]}`, SeverityCritical, 9.3, true},
+		{"v4 only, database rating wins", `{"id": "B", "database_specific": {"severity": "HIGH"}, "severity": [{"type": "CVSS_V4", "score": "` + v4 + `"}]}`, SeverityHigh, 9.3, true},
+		{"v3 and v4: v3 is shown", `{"id": "C", "severity": [{"type": "CVSS_V4", "score": "` + v4 + `"}, {"type": "CVSS_V3", "score": "` + v3 + `"}]}`, SeverityHigh, 8.8, true},
+		{"zero v3 beside v4: v4 is shown", `{"id": "D", "database_specific": {"severity": "HIGH"}, "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"}, {"type": "CVSS_V4", "score": "` + v4 + `"}]}`, SeverityHigh, 9.3, true},
+		{"broken v4 vector is ignored", `{"id": "E", "severity": [{"type": "CVSS_V4", "score": "CVSS:4.0/AV:N"}]}`, SeverityUnknown, 0, false},
+	} {
+		sev, score, ok := SeverityOf(advisory(t, tt.js))
+		if sev != tt.sev || score != tt.score || ok != tt.ok {
+			t.Errorf("%s: got %s %v %v, want %s %v %v", tt.name, sev, score, ok, tt.sev, tt.score, tt.ok)
+		}
+	}
 }
 
 // fakeOSV serves querybatch and vulns from maps; counts detail fetches.
