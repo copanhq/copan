@@ -4,6 +4,7 @@
 package lockfile
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -325,10 +326,9 @@ source = { registry = "https://pypi.org/simple" }
 }
 
 func TestUnsupportedHints(t *testing.T) {
-	res := Scan(mapFS(map[string]string{"/a/bun.lockb": "\x00", "/a/Pipfile.lock": "{}"}), "/a")
+	res := Scan(mapFS(map[string]string{"/a/bun.lockb": "\x00"}), "/a")
 	check(t, res, []string{}, []string{
 		"bun.lockb found but not parsed (binary format; run `bun install --save-text-lockfile` once to write bun.lock); its packages are missing from the inventory",
-		"Pipfile.lock found but not parsed (not parsed yet); its packages are missing from the inventory",
 	})
 	both := Scan(mapFS(map[string]string{"/a/bun.lockb": "\x00", "/a/bun.lock": `{"lockfileVersion": 1, "packages": {}}`}), "/a")
 	check(t, both, []string{}, []string{})
@@ -343,5 +343,62 @@ func TestStripTrailingCommas(t *testing.T) {
 		if got := string(stripTrailingCommas([]byte(in))); got != want {
 			t.Errorf("%s → %s, want %s", in, got, want)
 		}
+	}
+}
+
+func TestPipfileLock(t *testing.T) {
+	lock := `{
+    "_meta": {"hash": {"sha256": "ab12"}, "pipfile-spec": 6, "requires": {"python_version": "3.12"},
+              "sources": [{"name": "pypi", "url": "https://pypi.org/simple", "verify_ssl": true}]},
+    "default": {
+        "django": {"hashes": ["sha256:aa"], "index": "pypi", "markers": "python_version >= '3.8'", "version": "==4.2.16"},
+        "asgiref": {"hashes": ["sha256:bb"], "version": "==3.8.1"},
+        "Typing_Extensions": {"version": "==4.12.2"},
+        "internal-lib": {"git": "https://git.example.com/lib.git", "ref": "0a1b2c"},
+        "myapp": {"editable": true, "path": "."},
+        "legacy-pin": {"version": "===1.0-custom"}
+    },
+    "develop": {
+        "pytest": {"version": "==8.3.3"},
+        "pluggy": {"version": "==1.5.0"},
+        "asgiref": {"version": "==3.8.1"}
+    }
+}`
+	pipfile := `[[source]]
+url = "https://pypi.org/simple"
+name = "pypi"
+
+[packages]
+Django = "~=4.2"
+internal-lib = {git = "https://git.example.com/lib.git", ref = "main"}
+legacy_pin = "*"
+
+[dev-packages]
+pytest = "*"
+`
+	res := Scan(mapFS(map[string]string{"/app/Pipfile.lock": lock, "/app/Pipfile": pipfile}), "/app")
+	check(t, res, []string{
+		"asgiref@3.8.1", // in both sections: production
+		"django@4.2.16 +direct",
+		"legacy-pin@1.0-custom +direct",
+		"pluggy@1.5.0 +dev",
+		"pytest@8.3.3 +direct +dev",
+		"typing-extensions@4.12.2",
+	}, []string{})
+	if len(res.Files) != 1 || res.Hash == "" {
+		t.Errorf("files %v, hash %q: Pipfile.lock must count as a lock file for deploys", res.Files, res.Hash)
+	}
+
+	// Without the Pipfile nothing can be called direct, and the warning says what that costs.
+	res = Scan(mapFS(map[string]string{"/app/Pipfile.lock": lock}), "/app")
+	if len(res.Packages) != 6 || res.Packages[1].Direct {
+		t.Errorf("without Pipfile: %q", short(res.Packages))
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "Pipfile.lock: no Pipfile next to it") {
+		t.Errorf("warnings = %q", res.Warnings)
+	}
+	res = Scan(mapFS(map[string]string{"/app/Pipfile.lock": "{not json"}), "/app")
+	if len(res.Packages) != 0 || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "invalid JSON") {
+		t.Errorf("broken lock: %q %q", short(res.Packages), res.Warnings)
 	}
 }

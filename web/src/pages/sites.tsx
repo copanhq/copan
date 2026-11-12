@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shyhyyev Shyhy
 
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Globe } from "lucide-react";
+import { ExternalLink, FileDown, Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { TimeChart } from "@/components/charts";
@@ -14,6 +14,7 @@ import { VulnHistoryCard } from "@/components/vulnhistory";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { CheckBadge, EOLBadge, SeverityBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -161,6 +162,13 @@ export function SitePage() {
             {s.path && <span className="ml-2 font-mono text-xs">{s.path}</span>}
             {gone_at && <span className="ml-2 text-destructive">removed {date(gone_at)}</span>}
           </span>
+        }
+        actions={
+          packages.length > 0 && (
+            <a href={`/api/sites/${s.id}/sbom`} download className={buttonVariants({ variant: "outline", size: "sm" })} title="The site's packages as a CycloneDX 1.6 SBOM, e.g. for Dependency-Track">
+              <FileDown /> SBOM
+            </a>
+          )
         }
       />
 

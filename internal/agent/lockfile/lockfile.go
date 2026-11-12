@@ -10,9 +10,10 @@
 //	PHP:    composer.lock (+ composer.json)
 //	npm:    package-lock.json v1-v3, pnpm-lock.yaml v5-v9, yarn.lock (Yarn 1 and 2+),
 //	        bun.lock (+ package.json)
-//	Python: requirements.txt, poetry.lock, uv.lock (+ pyproject.toml)
+//	Python: requirements.txt, poetry.lock, uv.lock (+ pyproject.toml),
+//	        Pipfile.lock (+ Pipfile)
 //
-// bun.lockb (binary) and Pipfile.lock are detected and reported as not parsed.
+// bun.lockb (binary) is detected and reported as not parsed.
 package lockfile
 
 import (
@@ -69,13 +70,13 @@ var parsers = []parser{
 	{"requirements.txt", parseRequirements},
 	{"poetry.lock", parsePoetry},
 	{"uv.lock", parseUV},
+	{"Pipfile.lock", parsePipfileLock},
 }
 
 // Detected but not parsed: reported so the gap is visible in the dashboard.
 // The hint is skipped when the file named in skipIf exists.
 var unsupported = []struct{ file, hint, skipIf string }{
 	{"bun.lockb", "binary format; run `bun install --save-text-lockfile` once to write bun.lock", "bun.lock"},
-	{"Pipfile.lock", "not parsed yet", ""},
 }
 
 // Scan reads every known lock file directly in dir (an absolute path inside

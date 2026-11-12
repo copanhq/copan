@@ -40,7 +40,7 @@ Problems become alerts: one per problem, with a recovery message when it's fixed
 | Automatic site discovery from nginx, with stack and versions | The framework libraries themselves (`copan/laravel`, `copan-django`, `@copan/next`) |
 | App health polled from each site's `health_url` ([contract](docs/app-health.md)) | |
 | Outdated direct dependencies per site and across the fleet, from Packagist, npm and PyPI | |
-| Lock files: `composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `requirements.txt`, `poetry.lock`, `uv.lock` | `bun.lockb` (binary), `Pipfile.lock` |
+| Lock files: `composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `requirements.txt`, `poetry.lock`, `uv.lock`, `Pipfile.lock` | `bun.lockb` (binary; Bun 1.2+ writes the text `bun.lock`) |
 | Uptime, SSL, domain expiry and DNS change checks | Content checks |
 | CVEs from OSV.dev with CVSS v3.1 and v4.0 scores, end-of-life from endoflife.date | Upgrade plans |
 | Alerts to Telegram, Slack, email and webhooks (generic, PagerDuty, Opsgenie) | Escalation and on-call rotations |

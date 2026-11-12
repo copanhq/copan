@@ -228,12 +228,12 @@ func TestScanMixedAndUnsupported(t *testing.T) {
 		"/app/package-lock.json":    `{"lockfileVersion": 3, "packages": {"node_modules/vite": {"version": "5.4.11", "dev": true}}}`,
 		"/app/package.json":         `{"devDependencies": {"vite": "^5"}}`,
 		"/app/pnpm-lock.yaml":       "lockfileVersion: '9.0'\n",
-		"/app/Pipfile.lock":         "{}",
+		"/app/bun.lockb":            "\x00",
 		"/app/broken/composer.lock": `{"packages": [`,
 	})
 	res := Scan(fsys, "/app")
 	check(t, res, []string{"laravel/framework@12.0.1 +direct", "vite@5.4.11 +direct +dev"},
-		[]string{"Pipfile.lock found but not parsed (not parsed yet); its packages are missing from the inventory"})
+		[]string{"bun.lockb found but not parsed (binary format; run `bun install --save-text-lockfile` once to write bun.lock); its packages are missing from the inventory"})
 	if len(res.Files) != 3 { // an empty pnpm lock still counts
 		t.Errorf("files = %v", res.Files)
 	}

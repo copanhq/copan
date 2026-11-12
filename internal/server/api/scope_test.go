@@ -31,6 +31,7 @@ var routeClasses = map[string]string{
 	"GET /sites/{id}":               "scoped",
 	"GET /sites/{id}/deploys":       "scoped",
 	"GET /sites/{id}/vulns/history": "scoped",
+	"GET /sites/{id}/sbom":          "scoped",
 	"GET /checks/{id}/runs":         "scoped",
 	"GET /alerts":                   "scoped",
 	"GET /vulns":                    "scoped",
@@ -184,6 +185,7 @@ func TestScopedUserSeesOnlyTheirSites(t *testing.T) {
 		{"GET /packages", "/packages?name=secret/pkg", "", ""},
 		{"GET /mutes", "/mutes?all=1", "a note", ""},
 		{"GET /outdated", "/outdated", "acme/pkg", ""},
+		{"GET /sites/{id}/sbom", fmt.Sprint("/sites/", f.siteA, "/sbom"), "pkg:composer/acme/pkg@1.0.0", fmt.Sprint("/sites/", f.siteB, "/sbom")},
 	} {
 		if routeClasses[tc.route] != "scoped" {
 			t.Errorf("%s: not a scoped route", tc.route)
@@ -210,7 +212,7 @@ func TestScopedUserSeesOnlyTheirSites(t *testing.T) {
 		if class == "scoped" && !slices.ContainsFunc([]string{
 			"GET /overview", "GET /servers", "GET /servers/{id}", "GET /servers/{id}/metrics", "GET /sites", "GET /sites/{id}",
 			"GET /sites/{id}/deploys", "GET /sites/{id}/vulns/history", "GET /checks/{id}/runs", "GET /alerts", "GET /vulns",
-			"GET /eol", "GET /packages", "GET /mutes", "GET /outdated",
+			"GET /eol", "GET /packages", "GET /mutes", "GET /outdated", "GET /sites/{id}/sbom",
 		}, func(r string) bool { return r == route }) {
 			t.Errorf("%s is scoped but not tested here", route)
 		}

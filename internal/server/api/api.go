@@ -29,6 +29,7 @@ type API struct {
 	Auth      *auth.Auth
 	Log       *slog.Logger
 	PublicURL string // for the install command shown after "Add server"
+	Version   string // of copan-server, for exported documents
 	Now       func() time.Time
 	// Secrets seals alert channel configs (bot tokens, passwords).
 	Secrets *secrets.Box
@@ -67,6 +68,7 @@ func (a *API) Handler() http.Handler {
 		r.Get("/sites/{id}", a.site)
 		r.Get("/sites/{id}/deploys", a.siteDeploys)
 		r.Get("/sites/{id}/vulns/history", a.siteVulnHistory)
+		r.Get("/sites/{id}/sbom", a.siteSBOM)
 		r.Get("/checks/{id}/runs", a.checkRuns)
 		r.Get("/alerts", a.alerts)
 		r.Get("/vulns", a.vulns)

@@ -266,7 +266,7 @@ func router(pool *pgxpool.Pool, e env, box *secrets.Box, log *slog.Logger) http.
 
 	// Dashboard: JSON API behind cookie sessions, and the embedded React app.
 	au := auth.New(pool, strings.HasPrefix(e.publicURL, "https://"), log)
-	dashboard := &api.API{Pool: pool, Auth: au, Log: log, PublicURL: e.publicURL, Secrets: box}
+	dashboard := &api.API{Pool: pool, Auth: au, Log: log, PublicURL: e.publicURL, Secrets: box, Version: version}
 	r.Mount("/api", au.Sessions.LoadAndSave(dashboard.Handler()))
 	r.Get("/*", webui.Handler().ServeHTTP)
 	return r

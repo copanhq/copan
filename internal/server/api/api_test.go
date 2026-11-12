@@ -15,6 +15,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -930,5 +931,87 @@ func TestOutdated(t *testing.T) {
 	if got["laravel/framework"] != "major|12.3.0|11.46.1" || got["guzzlehttp/guzzle"] != "|7.9.2|7.9.2" ||
 		got["phpunit/phpunit"] != "major|11.5.0|10.5.40" || got["psr/log"] != "||" {
 		t.Errorf("site packages = %q (transitive psr/log gets no registry data)", got)
+	}
+}
+
+func TestSiteSBOM(t *testing.T) {
+	e := setup(t)
+	_, site := seedFleet(e) // shop.example.com: laravel/framework 8.83.27, direct
+	e.exec(`INSERT INTO packages (purl, ecosystem, name, version) VALUES
+		('pkg:composer/psr/log@1.1.0', 'composer', 'psr/log', '1.1.0'),
+		('pkg:npm/%40vitejs/plugin-react@4.3.4', 'npm', '@vitejs/plugin-react', '4.3.4')`)
+	e.exec(`INSERT INTO site_packages (site_id, package_id, direct, dev)
+		SELECT $1::bigint, id, name LIKE '@vitejs%', name LIKE '@vitejs%' FROM packages WHERE name IN ('psr/log', '@vitejs/plugin-react')`, site)
+	c := e.client().login("viewer@example.com")
+
+	req, _ := http.NewRequest("GET", e.srv.URL+fmt.Sprintf("/api/sites/%d/sbom", site), nil)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/vnd.cyclonedx+json; version=1.6" ||
+		resp.Header.Get("Content-Disposition") != `attachment; filename="shop.example.com.cdx.json"` {
+		t.Fatalf("response: %d %v", resp.StatusCode, resp.Header)
+	}
+	var bom struct {
+		BOMFormat, SpecVersion, SerialNumber string
+		Version                              int
+		Metadata                             struct {
+			Timestamp string
+			Tools     struct{ Components []struct{ Type, Name string } }
+			Component struct {
+				Type, Name string
+				BOMRef     string `json:"bom-ref"`
+				Properties []struct{ Name, Value string }
+			}
+		}
+		Components []struct {
+			Type, Name, Version, PURL, Scope string
+			BOMRef                           string `json:"bom-ref"`
+			Properties                       []struct{ Name, Value string }
+		}
+		Dependencies []struct {
+			Ref       string
+			DependsOn []string `json:"dependsOn"`
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&bom); err != nil {
+		t.Fatal(err)
+	}
+	uuid := regexp.MustCompile(`^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	if bom.BOMFormat != "CycloneDX" || bom.SpecVersion != "1.6" || bom.Version != 1 || !uuid.MatchString(bom.SerialNumber) {
+		t.Errorf("header = %s %s %d %s", bom.BOMFormat, bom.SpecVersion, bom.Version, bom.SerialNumber)
+	}
+	if _, err := time.Parse(time.RFC3339, bom.Metadata.Timestamp); err != nil || bom.Metadata.Tools.Components[0].Name != "copan-server" {
+		t.Errorf("metadata = %+v", bom.Metadata)
+	}
+	root := bom.Metadata.Component
+	if root.Type != "application" || root.Name != "shop.example.com" || root.BOMRef != fmt.Sprintf("copan-site-%d", site) ||
+		!slices.ContainsFunc(root.Properties, func(p struct{ Name, Value string }) bool { return p.Name == "copan:server" && p.Value == "web-01" }) {
+		t.Errorf("root = %+v", root)
+	}
+	got := map[string]string{}
+	for _, c := range bom.Components {
+		if c.Type != "library" || c.BOMRef != c.PURL {
+			t.Errorf("component %+v", c)
+		}
+		direct := len(c.Properties) == 1 && c.Properties[0] == struct{ Name, Value string }{"copan:direct", "true"}
+		got[c.PURL] = fmt.Sprintf("%s %s %s direct=%t", c.Name, c.Version, c.Scope, direct)
+	}
+	want := map[string]string{
+		"pkg:composer/laravel/framework@8.83.27": "laravel/framework 8.83.27 required direct=true",
+		"pkg:composer/psr/log@1.1.0":             "psr/log 1.1.0 required direct=false",
+		"pkg:npm/%40vitejs/plugin-react@4.3.4":   "@vitejs/plugin-react 4.3.4 optional direct=true",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("components:\n got %v\nwant %v", got, want)
+	}
+	if len(bom.Dependencies) != 1 || bom.Dependencies[0].Ref != root.BOMRef || len(bom.Dependencies[0].DependsOn) != 2 ||
+		slices.Contains(bom.Dependencies[0].DependsOn, "pkg:composer/psr/log@1.1.0") {
+		t.Errorf("dependencies = %+v (the root depends on the direct ones)", bom.Dependencies)
+	}
+	if code, _ := c.do("GET", "/sites/99999/sbom", nil); code != 404 {
+		t.Errorf("missing site: %d", code)
 	}
 }
