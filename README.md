@@ -44,7 +44,7 @@ Problems become alerts: one per problem, with a recovery message when it's fixed
 | Alerts to Telegram, with a registry for more channels | Email alerts |
 | Dashboard with admin and viewer roles | Agent self-update |
 
-Alert channel secrets are stored unencrypted in Postgres, so protect the database accordingly.
+Alert channel secrets such as bot tokens are encrypted in Postgres with a key kept outside the database; see [Secret key](#secret-key).
 
 ## Network access
 
@@ -115,8 +115,14 @@ docker compose -f deploy/docker-compose.yml up -d
 (cd web && npm ci && npm run build) && mkdir -p bin && go build -o bin/copan-server ./cmd/copan-server
 ```
 
+A key for channel secrets, once (the default location, `/var/lib/copan-server`, is for the service):
+
 ```bash
-export COPAN_DATABASE_URL='postgres://postgres:copan@127.0.0.1:55432/copan?sslmode=disable' COPAN_PUBLIC_URL=http://127.0.0.1:8080
+openssl rand -base64 32 > .copan-secret.key
+```
+
+```bash
+export COPAN_DATABASE_URL='postgres://postgres:copan@127.0.0.1:55432/copan?sslmode=disable' COPAN_PUBLIC_URL=http://127.0.0.1:8080 COPAN_SECRET_KEY_FILE=$PWD/.copan-secret.key
 ```
 
 ```bash
@@ -190,6 +196,8 @@ Wants=network-online.target
 [Service]
 User=copan-server
 EnvironmentFile=/etc/copan-server/env
+StateDirectory=copan-server
+StateDirectoryMode=0700
 ExecStart=/usr/local/bin/copan-server serve --migrate
 Restart=on-failure
 RestartSec=5
@@ -318,6 +326,17 @@ Metrics and check history are kept for 90 days.
 | `COPAN_PUBLIC_URL` | URL agents use to reach this server | |
 | `COPAN_LISTEN` | Listen address | `127.0.0.1:8080` |
 | `COPAN_DOWNLOAD_DIR` | Agent binaries for `/download` | `/var/lib/copan-server/dist` |
+| `COPAN_SECRET_KEY_FILE` | File with the key that encrypts channel secrets | `/var/lib/copan-server/secret.key` |
+| `COPAN_SECRET_KEY` | The key itself, base64; wins over the file | |
+
+### Secret key
+
+Channel configs (bot tokens; later SMTP passwords and webhook URLs) are encrypted with AES-256-GCM, so a database dump or backup doesn't contain them. The key is 32 random bytes, base64:
+
+- `serve` creates it at `/var/lib/copan-server/secret.key` (mode `0600`) on first start if neither variable is set, and logs that it did. Channels stored before encryption are encrypted at that start.
+- **Back the key up separately from the database.** Without it, stored channels can't be opened and have to be added again; nothing else is lost.
+- A path in `COPAN_SECRET_KEY_FILE` that doesn't exist is an error rather than a new key, so a typo can't make every channel unreadable.
+- `channel add` and `channel test` read the key but never create it: run them as root or as the service user, so they can read the key file.
 
 | Command | What it does |
 | --- | --- |

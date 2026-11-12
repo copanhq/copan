@@ -4,6 +4,7 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
+	"github.com/copanhq/copan/internal/server/secrets"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -95,7 +97,12 @@ func TestPipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := fmt.Sprintf(`{"bot_token": "123456789:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K-ra", "chat_id": "-100", "api_url": %q}`, tgSrv.URL)
-	if _, err := db.New(pool).CreateChannel(ctx, db.CreateChannelParams{Name: "ops", Type: "telegram", Config: json.RawMessage(cfg), MinSeverity: "warning"}); err != nil {
+	box, _ := secrets.New(bytes.Repeat([]byte{9}, 32))
+	sealed, err := box.Seal(secrets.ChannelConfig, json.RawMessage(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.New(pool).CreateChannel(ctx, db.CreateChannelParams{Name: "ops", Type: "telegram", Config: sealed, MinSeverity: "warning"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -117,7 +124,7 @@ func TestPipeline(t *testing.T) {
 	chk.DNSTLD = func(context.Context, string) ([]string, error) { return nil, errors.New("no DNS in tests") }
 
 	client, err := NewClient(Deps{
-		Pool: pool, Checker: chk, Rules: alerts.Defaults(),
+		Pool: pool, Checker: chk, Rules: alerts.Defaults(), Secrets: box,
 		Log:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ScheduleEvery: 200 * time.Millisecond, EvaluateEvery: 200 * time.Millisecond,
 		Due: func(db.Check, time.Time) bool { return true },

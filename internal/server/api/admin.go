@@ -16,6 +16,7 @@ import (
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/ingest"
 	"github.com/copanhq/copan/internal/server/notify"
+	"github.com/copanhq/copan/internal/server/secrets"
 )
 
 func pgInt8(v int64) pgtype.Int8 { return pgtype.Int8{Int64: v, Valid: true} }
@@ -133,7 +134,12 @@ func (a *API) addChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	c, err := a.q.CreateChannel(r.Context(), db.CreateChannelParams{Name: req.Name, Type: req.Type, Config: req.Config, MinSeverity: req.MinSeverity})
+	sealed, err := a.Secrets.Seal(secrets.ChannelConfig, req.Config)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	c, err := a.q.CreateChannel(r.Context(), db.CreateChannelParams{Name: req.Name, Type: req.Type, Config: sealed, MinSeverity: req.MinSeverity})
 	if err != nil {
 		if strings.Contains(err.Error(), "alert_channels_name_key") {
 			writeError(w, http.StatusConflict, "a channel with that name exists")
@@ -181,7 +187,7 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	ch, err := notify.New(c.Type, c.Config)
+	ch, err := notify.FromStored(a.Secrets, c.Type, c.Config)
 	if err == nil {
 		err = ch.Send(r.Context(), notify.Message{Event: notify.EventTest, Detail: "Sent from the Çopan dashboard."})
 	}

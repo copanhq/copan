@@ -26,11 +26,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/copanhq/copan/gen/copan/agent/v1/agentv1connect"
+	"github.com/copanhq/copan/internal/server/alerts"
 	"github.com/copanhq/copan/internal/server/api"
 	"github.com/copanhq/copan/internal/server/auth"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/ingest"
 	"github.com/copanhq/copan/internal/server/jobs"
+	"github.com/copanhq/copan/internal/server/secrets"
 	"github.com/copanhq/copan/internal/server/web"
 	webui "github.com/copanhq/copan/web"
 )
@@ -184,8 +186,22 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer, log *slog.Lo
 		return err
 	}
 
+	// The key that seals alert channel secrets; created on first start.
+	box, keyPath, created, err := secrets.Load(os.Getenv, secrets.DefaultFile, true)
+	if err != nil {
+		return err
+	}
+	if created {
+		log.Warn("generated a secret key for alert channel secrets: back it up, without it channels must be added again", "path", keyPath)
+	}
+	if n, err := alerts.SealChannels(ctx, pool, box); err != nil {
+		return fmt.Errorf("encrypt channel secrets: %w", err)
+	} else if n > 0 {
+		log.Info("encrypted channel secrets stored before encryption", "channels", n)
+	}
+
 	// Background work: checks, alert evaluation, notifications, housekeeping.
-	river, err := jobs.NewClient(jobs.Deps{Pool: pool, Log: log})
+	river, err := jobs.NewClient(jobs.Deps{Pool: pool, Log: log, Secrets: box})
 	if err != nil {
 		return err
 	}
@@ -202,7 +218,7 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer, log *slog.Lo
 
 	srv := &http.Server{
 		Addr:              e.listen,
-		Handler:           router(pool, e, log),
+		Handler:           router(pool, e, box, log),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -225,7 +241,7 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer, log *slog.Lo
 	return srv.Shutdown(sctx)
 }
 
-func router(pool *pgxpool.Pool, e env, log *slog.Logger) http.Handler {
+func router(pool *pgxpool.Pool, e env, box *secrets.Box, log *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP, middleware.Recoverer)
 
@@ -250,7 +266,7 @@ func router(pool *pgxpool.Pool, e env, log *slog.Logger) http.Handler {
 
 	// Dashboard: JSON API behind cookie sessions, and the embedded React app.
 	au := auth.New(pool, strings.HasPrefix(e.publicURL, "https://"), log)
-	dashboard := &api.API{Pool: pool, Auth: au, Log: log, PublicURL: e.publicURL}
+	dashboard := &api.API{Pool: pool, Auth: au, Log: log, PublicURL: e.publicURL, Secrets: box}
 	r.Mount("/api", au.Sessions.LoadAndSave(dashboard.Handler()))
 	r.Get("/*", webui.Handler().ServeHTTP)
 	return r

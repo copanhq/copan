@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/notify"
+	"github.com/copanhq/copan/internal/server/secrets"
 )
 
 const channelUsage = `Usage:
@@ -58,6 +60,11 @@ func cmdChannel(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	}
 	defer pool.Close()
 	q := db.New(pool)
+	// Only add and test touch channel secrets; the rest work without a key.
+	box := func() (*secrets.Box, error) {
+		b, _, _, err := secrets.Load(os.Getenv, secrets.DefaultFile, false)
+		return b, err
+	}
 
 	needName := func() error {
 		if *name == "" {
@@ -80,7 +87,15 @@ func cmdChannel(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if _, err := notify.New(*typ, json.RawMessage(*config)); err != nil {
 			return fmt.Errorf("channel add: %w", err)
 		}
-		ch, err := q.CreateChannel(ctx, db.CreateChannelParams{Name: *name, Type: *typ, Config: json.RawMessage(*config), MinSeverity: *minSev})
+		b, err := box()
+		if err != nil {
+			return fmt.Errorf("channel add: %w", err)
+		}
+		sealed, err := b.Seal(secrets.ChannelConfig, json.RawMessage(*config))
+		if err != nil {
+			return fmt.Errorf("channel add: %w", err)
+		}
+		ch, err := q.CreateChannel(ctx, db.CreateChannelParams{Name: *name, Type: *typ, Config: sealed, MinSeverity: *minSev})
 		if err != nil {
 			return fmt.Errorf("channel add: %w", err)
 		}
@@ -114,9 +129,13 @@ func cmdChannel(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err != nil {
 			return err
 		}
-		c, err := notify.New(ch.Type, ch.Config)
+		b, err := box()
 		if err != nil {
-			return err
+			return fmt.Errorf("channel test: %w", err)
+		}
+		c, err := notify.FromStored(b, ch.Type, ch.Config)
+		if err != nil {
+			return fmt.Errorf("channel %q: %w", *name, err)
 		}
 		tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()

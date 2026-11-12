@@ -21,6 +21,7 @@ import (
 	"github.com/copanhq/copan/internal/server/auth"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/scope"
+	"github.com/copanhq/copan/internal/server/secrets"
 )
 
 type API struct {
@@ -29,6 +30,8 @@ type API struct {
 	Log       *slog.Logger
 	PublicURL string // for the install command shown after "Add server"
 	Now       func() time.Time
+	// Secrets seals alert channel configs (bot tokens, passwords).
+	Secrets *secrets.Box
 	// ScopeFor is the sites a user may see; default: the whole fleet.
 	ScopeFor func(context.Context, auth.User) (scope.Scope, error)
 

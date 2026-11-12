@@ -29,6 +29,7 @@ import (
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
 	"github.com/copanhq/copan/internal/server/scope"
+	"github.com/copanhq/copan/internal/server/secrets"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -54,7 +55,8 @@ func setup(t *testing.T) *env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	au := auth.New(pool, false, log)
 	e := &env{t: t, pool: pool}
-	a := &API{Pool: pool, Auth: au, Log: log, PublicURL: "https://monitor.example.com",
+	box, _ := secrets.New(bytes.Repeat([]byte{3}, 32))
+	a := &API{Pool: pool, Auth: au, Log: log, PublicURL: "https://monitor.example.com", Secrets: box,
 		ScopeFor: func(_ context.Context, u auth.User) (scope.Scope, error) {
 			if strings.HasPrefix(u.Email, "scoped") {
 				return scope.Sites(e.scoped...), nil
@@ -713,6 +715,11 @@ func TestChannels(t *testing.T) {
 	}
 	var ch channelView
 	json.Unmarshal(body, &ch)
+	var stored string
+	e.pool.QueryRow(context.Background(), `SELECT config::text FROM alert_channels WHERE id = $1`, ch.ID).Scan(&stored)
+	if strings.Contains(stored, token) || !secrets.IsSealed(json.RawMessage(stored)) {
+		t.Errorf("stored config is not sealed: %s", stored)
+	}
 	if code, b := c.do("POST", "/channels", map[string]any{"name": "ops", "type": "telegram", "config": cfg}); code != 409 {
 		t.Errorf("duplicate: %d %s", code, b)
 	}

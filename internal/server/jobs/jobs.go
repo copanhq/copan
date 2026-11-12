@@ -25,6 +25,7 @@ import (
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/notify"
+	"github.com/copanhq/copan/internal/server/secrets"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -35,6 +36,8 @@ type Deps struct {
 	Log     *slog.Logger
 	OSV     *vulns.OSV
 	EOL     *vulns.EndOfLife
+	// Secrets opens the alert channel configs.
+	Secrets *secrets.Box
 
 	// Schedules; zero means the production defaults. Tests shorten them.
 	ScheduleEvery time.Duration // default 1m
@@ -306,9 +309,9 @@ func (w *deliverWorker) Work(ctx context.Context, job *river.Job[DeliverArgs]) e
 	if err != nil {
 		return fail(fmt.Errorf("alert: %w", err))
 	}
-	c, err := notify.New(ch.Type, ch.Config)
+	c, err := notify.FromStored(w.d.Secrets, ch.Type, ch.Config)
 	if err != nil {
-		return fail(err) // bad config: retrying won't fix it
+		return fail(err) // bad config or wrong key: retrying won't fix it
 	}
 
 	err = c.Send(ctx, alerts.MessageFor(a, dl.Event))

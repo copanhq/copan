@@ -464,6 +464,20 @@ func (q *Queries) ResolveAlert(ctx context.Context, arg ResolveAlertParams) (Ale
 	return i, err
 }
 
+const setChannelConfig = `-- name: SetChannelConfig :exec
+UPDATE alert_channels SET config = $1 WHERE id = $2
+`
+
+type SetChannelConfigParams struct {
+	Config json.RawMessage `json:"config"`
+	ID     int64           `json:"id"`
+}
+
+func (q *Queries) SetChannelConfig(ctx context.Context, arg SetChannelConfigParams) error {
+	_, err := q.db.Exec(ctx, setChannelConfig, arg.Config, arg.ID)
+	return err
+}
+
 const setChannelEnabled = `-- name: SetChannelEnabled :execrows
 UPDATE alert_channels SET enabled = $1 WHERE name = $2
 `

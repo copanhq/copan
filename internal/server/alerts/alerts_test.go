@@ -4,7 +4,9 @@
 package alerts
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"sort"
@@ -18,6 +20,8 @@ import (
 
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
+	"github.com/copanhq/copan/internal/server/notify"
+	"github.com/copanhq/copan/internal/server/secrets"
 )
 
 var now = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
@@ -314,4 +318,32 @@ func siteID(t *testing.T, pool *pgxpool.Pool, key string) int64 {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func TestSealChannels(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	box, _ := secrets.New(bytes.Repeat([]byte{5}, 32))
+	plain := `{"bot_token": "123456789:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K-ra", "chat_id": "-100"}`
+	already, _ := box.Seal(secrets.ChannelConfig, []byte(plain))
+	exec(t, pool, `INSERT INTO alert_channels (name, type, config) VALUES ('old', 'telegram', $1), ('new', 'telegram', $2)`, plain, string(already))
+
+	if n, err := SealChannels(ctx, pool, box); err != nil || n != 1 {
+		t.Fatalf("first run sealed %d (%v), want 1: only the plaintext row", n, err)
+	}
+	if n, err := SealChannels(ctx, pool, box); err != nil || n != 0 {
+		t.Errorf("second run sealed %d (%v), want 0", n, err)
+	}
+	var stored string
+	pool.QueryRow(ctx, `SELECT config::text FROM alert_channels WHERE name = 'old'`).Scan(&stored)
+	if strings.Contains(stored, "AAEh") {
+		t.Fatalf("still plaintext: %s", stored)
+	}
+	if _, err := notify.FromStored(box, "telegram", json.RawMessage(stored)); err != nil {
+		t.Errorf("sealed config doesn't open: %v", err)
+	}
+	other, _ := secrets.New(bytes.Repeat([]byte{6}, 32))
+	if _, err := notify.FromStored(other, "telegram", json.RawMessage(stored)); err == nil || !strings.Contains(err.Error(), box.ID()) {
+		t.Errorf("wrong key: err = %v, want one naming key %s", err, box.ID())
+	}
 }
