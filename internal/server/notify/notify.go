@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shyhyyev Shyhy
 
 // Package notify delivers alert messages to channels an admin configures:
-// Telegram today; email, Slack, webhooks later.
+// Telegram, Slack, email, and webhooks (generic JSON, PagerDuty, Opsgenie).
 //
 // A channel type is a name plus a factory that validates its JSON config and
 // returns a Channel. Adding a type means adding a file that calls Register in
@@ -36,6 +36,11 @@ const (
 
 // Message is channel-agnostic; each channel renders it in its own format.
 type Message struct {
+	// The alert, for services that track incidents by key (PagerDuty's
+	// dedup_key, Opsgenie's alias) and for email threading. 0 for a test.
+	AlertID    int64
+	Rule       string // "site_down"
+	Subject    string // "check:17"
 	Event      string
 	Severity   string
 	Title      string // "Site down: shop.example.com"

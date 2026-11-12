@@ -166,6 +166,7 @@ func createDeliveries(ctx context.Context, q *db.Queries, a db.Alert, event stri
 // dashboard link joins it when the UI has alert pages.)
 func MessageFor(a db.Alert, event string) notify.Message {
 	return notify.Message{
+		AlertID: a.ID, Rule: a.Rule, Subject: a.Subject,
 		Event: event, Severity: a.Severity, Title: a.Title, Detail: a.Detail,
 		OpenedAt: a.OpenedAt, ResolvedAt: a.ResolvedAt,
 	}

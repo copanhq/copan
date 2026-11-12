@@ -136,7 +136,7 @@ func TestTelegramConfig(t *testing.T) {
 			t.Errorf("%s: err = %v, want %q", cfg, err, want)
 		}
 	}
-	if _, err := New("pager", nil); err == nil || !strings.Contains(err.Error(), "known: telegram") {
+	if _, err := New("pager", nil); err == nil || !strings.Contains(err.Error(), "known: ") || !strings.Contains(err.Error(), "telegram") {
 		t.Errorf("unknown type: %v", err)
 	}
 }

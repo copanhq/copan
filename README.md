@@ -41,7 +41,7 @@ Problems become alerts: one per problem, with a recovery message when it's fixed
 | Lock files: `composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `requirements.txt`, `poetry.lock`, `uv.lock` | `bun.lockb` (binary), `Pipfile.lock` |
 | Uptime, SSL, domain expiry and DNS change checks | Content checks |
 | CVEs from OSV.dev with CVSS v3.1 and v4.0 scores, end-of-life from endoflife.date | Outdated packages and upgrade plans |
-| Alerts to Telegram, with a registry for more channels | Email alerts |
+| Alerts to Telegram, Slack, email and webhooks (generic, PagerDuty, Opsgenie) | Escalation and on-call rotations |
 | Dashboard with admin and viewer roles | Agent self-update |
 
 Alert channel secrets such as bot tokens are encrypted in Postgres with a key kept outside the database; see [Secret key](#secret-key).
@@ -57,6 +57,9 @@ Open these before you install. The dashboard itself loads nothing from third par
 | `api.osv.dev` | 443 | Vulnerabilities (`/v1/querybatch`, `/v1/vulns/{id}`) | Hourly | Vulnerability data goes stale |
 | `endoflife.date` | 443 | End-of-life dates (`/api/v1/products/…`) | Daily | End-of-life data goes stale |
 | `api.telegram.org` | 443 | Telegram alerts | When an alert fires | Delivery is retried for a few hours, then marked failed |
+| `hooks.slack.com` | 443 | Slack alerts | When an alert fires | Same |
+| Your SMTP server | 587, or 465 / 25 | Email alerts | When an alert fires | Same |
+| `events.pagerduty.com` or `api.opsgenie.com` (EU: `events.eu.pagerduty.com`, `api.eu.opsgenie.com`), or your webhook's host | 443 | Webhook alerts | When an alert fires | Same |
 | `data.iana.org` | 443 | List of RDAP servers per TLD (`/rdap/dns.json`) | Daily | Domain checks show `unknown` |
 | `whois.iana.org` | 43 | Finds the WHOIS server for TLDs without RDAP | Once per TLD | Domain checks for those TLDs show `unknown` |
 | Your TLDs' RDAP servers | 443 | Domain expiry | Daily per domain | Domain checks show `unknown` |
@@ -80,7 +83,7 @@ RDAP and WHOIS servers depend on your domains. Common ones:
 
 The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host, run `whois -h whois.iana.org tm`. RDAP servers can redirect and nameservers differ per domain, so if you filter by hostname, the simplest rule is to allow outbound TCP 443, 80, 43 and 53, and UDP 53. DNS checks try UDP first and fall back to TCP. If something on the network answers DNS queries itself, DNS checks show `unknown` and say so, rather than reporting your domains as broken.
 
-`HTTPS_PROXY` is honoured for OSV, endoflife.date, Telegram and RDAP. Uptime, SSL and WHOIS always connect directly.
+`HTTPS_PROXY` is honoured for OSV, endoflife.date, Telegram, Slack, webhooks and RDAP. Email goes directly to your SMTP server. Uptime, SSL and WHOIS always connect directly.
 
 ### To the Çopan server (inbound)
 
@@ -295,7 +298,27 @@ sudo -u copan copan-agent scan
 
 ## Alerts
 
-Add a channel in **Settings → Alert channels**. For Telegram, create a bot with [@BotFather](https://t.me/BotFather) and add it to your chat. Until a channel exists, alerts appear in the dashboard but aren't sent anywhere.
+Add a channel in **Settings → Alert channels**, or with `copan-server channel add`. Until a channel exists, alerts appear in the dashboard but aren't sent anywhere. Each channel's config is encrypted on the server ([Secret key](#secret-key)).
+
+| Type | Config |
+| --- | --- |
+| `telegram` | `{"bot_token": "123456789:AA…", "chat_id": "-1001234567890"}`. Create the bot with [@BotFather](https://t.me/BotFather) and add it to the chat. |
+| `slack` | `{"webhook_url": "https://hooks.slack.com/services/…"}`, an incoming webhook. Mattermost's compatible webhooks work too. |
+| `email` | `{"host": "smtp.example.com", "username": "…", "password": "…", "from": "Çopan <alerts@example.com>", "to": ["ops@example.com"]}`. STARTTLS on port 587 by default, `"security": "tls"` for 465; `"none"` only to a mail server on localhost. A resolution is a reply to its alert, so both land in one thread. |
+| `webhook` | `{"url": "https://…", "secret": "…"}`: JSON with the alert (`event`, `message`, `alert.id`, `rule`, `subject`, `severity`, `title`, `detail`, `opened_at`, `resolved_at`). |
+| `webhook` + PagerDuty | `{"preset": "pagerduty", "routing_key": "<Events API v2 integration key>"}`. A resolved alert resolves the incident. |
+| `webhook` + Opsgenie | `{"preset": "opsgenie", "api_key": "<API integration key>"}`. A resolved alert closes the Opsgenie alert. |
+
+A generic webhook with a `secret` carries `X-Copan-Timestamp` and `X-Copan-Signature: sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<body>` with the secret. Recompute it, compare in constant time, and reject timestamps older than a few minutes:
+
+```go
+mac := hmac.New(sha256.New, []byte(secret))
+fmt.Fprintf(mac, "%s.", r.Header.Get("X-Copan-Timestamp"))
+mac.Write(body)
+ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.Header.Get("X-Copan-Signature")))
+```
+
+**Test** in the dashboard sends a test message. For PagerDuty and Opsgenie it opens a low-priority incident (PagerDuty severity `info`, Opsgenie `P5`) and resolves it at once; whether that notifies anyone depends on the service's urgency or notification rules.
 
 | Alert | Fires when |
 | --- | --- |

@@ -21,6 +21,13 @@ import type { Channel, ChannelType, ServerSummary, UserRow } from "@/lib/types";
 
 const fail = (e: Error) => toast.error(e.message);
 
+// What to put in each type's config, beyond its example.
+const channelHints: Record<string, string> = {
+  slack: "An incoming webhook URL: Slack → Apps → Incoming Webhooks. Mattermost's compatible webhooks work too.",
+  email: 'STARTTLS on port 587 by default; "security": "tls" for port 465. For Gmail or Microsoft 365, use an app password.',
+  webhook: 'Generic JSON, signed if you add a "secret". For PagerDuty: {"preset": "pagerduty", "routing_key": "…"}. For Opsgenie: {"preset": "opsgenie", "api_key": "…"}.',
+};
+
 function CopyBlock({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
@@ -246,7 +253,17 @@ function ChannelsTab() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Type</Label>
-                <NativeSelect aria-label="Channel type" className="w-full" value={form.type} onChange={(v) => setForm({ ...form, type: v })} options={(types.data ?? [{ type: "telegram", example: {} }]).map((t) => ({ value: t.type, label: t.type }))} />
+                <NativeSelect
+                  aria-label="Channel type"
+                  className="w-full"
+                  value={form.type}
+                  onChange={(v) => {
+                    // Start from the type's example config rather than an empty box.
+                    const example = types.data?.find((t) => t.type === v)?.example;
+                    setForm({ ...form, type: v, config: example ? JSON.stringify(example, null, 2) : "" });
+                  }}
+                  options={(types.data ?? [{ type: "telegram", example: {} }]).map((t) => ({ value: t.type, label: t.type }))}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>Sends</Label>
@@ -276,7 +293,17 @@ function ChannelsTab() {
             ) : (
               <div className="space-y-1.5">
                 <Label htmlFor="ch-config">Config (JSON)</Label>
-                <Input id="ch-config" required value={form.config} onChange={(e) => setForm({ ...form, config: e.target.value })} />
+                <textarea
+                  id="ch-config"
+                  required
+                  rows={7}
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={form.config}
+                  onChange={(e) => setForm({ ...form, config: e.target.value })}
+                  className="w-full rounded-lg border border-input bg-card px-2.5 py-1.5 font-mono text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                />
+                {channelHints[form.type] && <p className="text-xs text-muted-foreground">{channelHints[form.type]}</p>}
               </div>
             )}
           </form>

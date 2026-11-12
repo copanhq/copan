@@ -726,7 +726,7 @@ func TestChannels(t *testing.T) {
 	if code, b := c.do("POST", "/channels", map[string]any{"name": "bad", "type": "telegram", "config": map[string]string{"bot_token": "nope", "chat_id": "1"}}); code != 400 || !strings.Contains(string(b), "bot_token") {
 		t.Errorf("bad config: %d %s", code, b)
 	}
-	if code, b := c.do("POST", "/channels", map[string]any{"name": "x", "type": "pager", "config": map[string]string{}}); code != 400 || !strings.Contains(string(b), "known: telegram") {
+	if code, b := c.do("POST", "/channels", map[string]any{"name": "x", "type": "pager", "config": map[string]string{}}); code != 400 || !strings.Contains(string(b), "known: ") || !strings.Contains(string(b), "telegram") {
 		t.Errorf("unknown type: %d %s", code, b)
 	}
 
