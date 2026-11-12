@@ -267,7 +267,26 @@ export interface VulnGroup {
     fixed_in: string[];
     direct: boolean;
     dev: boolean;
+    /** Set only with ?muted=include. */
+    muted?: MuteRef;
   }[];
+}
+
+/** VEX not_affected reasons, plus risk_accepted. */
+export type Justification =
+  | "component_not_present"
+  | "vulnerable_code_not_present"
+  | "vulnerable_code_not_in_execute_path"
+  | "vulnerable_code_cannot_be_controlled_by_adversary"
+  | "inline_mitigations_already_exist"
+  | "risk_accepted";
+
+/** The mute covering one affected site. */
+export interface MuteRef {
+  id: number;
+  justification: Justification;
+  fleet: boolean;
+  expires_at: string | null;
 }
 
 export interface EOLRow {
