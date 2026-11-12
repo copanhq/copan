@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -27,6 +28,7 @@ import (
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
+	"github.com/copanhq/copan/internal/server/vulns"
 )
 
 const password = "correct horse battery"
@@ -76,6 +78,15 @@ func (e *env) exec(sql string, args ...any) {
 	if _, err := e.pool.Exec(context.Background(), sql, args...); err != nil {
 		e.t.Fatalf("%s: %v", sql, err)
 	}
+}
+
+func (e *env) count(sql string, args ...any) int {
+	e.t.Helper()
+	var n int
+	if err := e.pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		e.t.Fatalf("%s: %v", sql, err)
+	}
+	return n
 }
 
 // client is a browser: a cookie jar and JSON helpers.
@@ -514,6 +525,141 @@ func TestVulnHistoryAndFixedStats(t *testing.T) {
 		if code, _ := c.do("GET", path, nil); code != want {
 			t.Errorf("GET %s: %d, want %d", path, code, want)
 		}
+	}
+}
+
+func TestMutes(t *testing.T) {
+	e := setup(t)
+	server, shop := seedFleet(e)
+	var crm int64
+	e.pool.QueryRow(context.Background(), `INSERT INTO sites (server_id, key, domains, path, stack, seen_at)
+		VALUES ($1, '/var/www/crm', '{crm.example.com}', '/var/www/crm', 'laravel', now()) RETURNING id`, server).Scan(&crm)
+	e.exec(`INSERT INTO site_packages (site_id, package_id, direct, dev) SELECT $1, id, true, false FROM packages`, crm)
+	admin := e.client().login("admin@example.com")
+	viewer := e.client().login("viewer@example.com")
+
+	// sites lists, for each vulnerability, the affected site ids and which are muted.
+	sites := func(c *client, query string) []string {
+		t.Helper()
+		var groups []vulns.VulnGroup
+		c.get("/vulns"+query, &groups)
+		out := []string{}
+		for _, g := range groups {
+			for _, a := range g.Sites {
+				s := fmt.Sprintf("%s %d", g.ID, a.SiteID)
+				if a.Muted != nil {
+					s += fmt.Sprintf(" muted fleet=%t", a.Muted.Fleet)
+				}
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	critical := func() int {
+		t.Helper()
+		var o struct{ Vulns struct{ Critical int } }
+		viewer.get("/overview", &o)
+		return o.Vulns.Critical
+	}
+	both := []string{fmt.Sprint("CVE-2024-1 ", shop), fmt.Sprint("CVE-2024-1 ", crm)}
+	if got := sites(viewer, ""); !slices.Equal(got, both) {
+		t.Fatalf("before muting: %q", got)
+	}
+
+	post := func(c *client, body map[string]any) (int, string) {
+		t.Helper()
+		code, b := c.do("POST", "/mutes", body)
+		return code, string(b)
+	}
+	ok := map[string]any{"vuln": "CVE-2024-1", "site_id": shop, "justification": "vulnerable_code_not_in_execute_path", "note": "queue worker disabled on this site"}
+	with := func(k string, v any) map[string]any {
+		m := maps.Clone(ok)
+		m[k] = v
+		return m
+	}
+	if code, _ := post(viewer, ok); code != 403 {
+		t.Errorf("viewer muted: %d", code)
+	}
+	for name, tc := range map[string]struct {
+		body map[string]any
+		code int
+	}{
+		"unknown vuln":   {with("vuln", "CVE-1999-0"), 400},
+		"bad reason":     {with("justification", "because"), 400},
+		"no note":        {with("note", "  "), 400},
+		"expiry in past": {with("expires_at", time.Now().Add(-time.Hour)), 400},
+		"unknown site":   {with("site_id", 99999), 404},
+		"unknown field":  {with("scope", "all"), 400},
+	} {
+		if code, body := post(admin, tc.body); code != tc.code {
+			t.Errorf("%s: %d %s, want %d", name, code, body, tc.code)
+		}
+	}
+
+	// Muted on shop by its advisory id: stored as the CVE, so it applies.
+	if code, body := post(admin, with("vuln", "GHSA-x")); code != 201 {
+		t.Fatalf("mute shop: %d %s", code, body)
+	}
+	if code, _ := post(admin, ok); code != 409 {
+		t.Errorf("second mute of the same site: %d, want 409", code)
+	}
+	if got, want := sites(viewer, ""), []string{fmt.Sprint("CVE-2024-1 ", crm)}; !slices.Equal(got, want) {
+		t.Errorf("shop muted: %q, want %q", got, want)
+	}
+	if got, want := sites(viewer, "?muted=include"), []string{fmt.Sprint("CVE-2024-1 ", shop, " muted fleet=false"), fmt.Sprint("CVE-2024-1 ", crm)}; !slices.Equal(got, want) {
+		t.Errorf("shop muted, muted included: %q, want %q", got, want)
+	}
+	if n := critical(); n != 1 {
+		t.Errorf("overview critical = %d, want 1 (crm)", n)
+	}
+
+	// Fleet-wide, for an hour: gone everywhere; shop keeps its own mute.
+	if code, body := post(admin, map[string]any{"vuln": "CVE-2024-1", "justification": "risk_accepted", "note": "patch window Friday",
+		"expires_at": time.Now().Add(time.Hour)}); code != 201 {
+		t.Fatalf("fleet mute: %d %s", code, body)
+	}
+	if got := sites(viewer, ""); len(got) != 0 {
+		t.Errorf("fleet-muted: %q", got)
+	}
+	if got, want := sites(viewer, "?muted=include"), []string{fmt.Sprint("CVE-2024-1 ", shop, " muted fleet=false"), fmt.Sprint("CVE-2024-1 ", crm, " muted fleet=true")}; !slices.Equal(got, want) {
+		t.Errorf("fleet-muted, muted included: %q, want %q", got, want)
+	}
+	if n := critical(); n != 0 {
+		t.Errorf("overview critical = %d, want 0", n)
+	}
+
+	// The fleet mute expires.
+	e.exec(`UPDATE vuln_mutes SET expires_at = now() - interval '1 second' WHERE site_id IS NULL`)
+	if got, want := sites(viewer, ""), []string{fmt.Sprint("CVE-2024-1 ", crm)}; !slices.Equal(got, want) {
+		t.Errorf("after expiry: %q, want %q", got, want)
+	}
+
+	var list []muteView
+	viewer.get("/mutes", &list)
+	if len(list) != 1 || list[0].Vuln != "CVE-2024-1" || list[0].Site != "shop.example.com" || list[0].CreatedBy != "admin@example.com" || !list[0].Active {
+		t.Errorf("active mutes = %+v", list)
+	}
+	viewer.get("/mutes?all=1", &list)
+	if len(list) != 2 || list[0].Active || list[0].SiteID != nil {
+		t.Errorf("all mutes = %+v (newest, the expired fleet one, first)", list)
+	}
+
+	// Ended: the record stays, the vulnerability is back on shop.
+	path := fmt.Sprintf("/mutes/%d", list[1].ID)
+	if code, _ := viewer.do("DELETE", path, nil); code != 403 {
+		t.Errorf("viewer ended a mute: %d", code)
+	}
+	if code, _ := admin.do("DELETE", path, nil); code != 204 {
+		t.Errorf("end mute: %d", code)
+	}
+	if code, _ := admin.do("DELETE", path, nil); code != 404 {
+		t.Errorf("end an ended mute: %d, want 404", code)
+	}
+	if got := sites(viewer, ""); !slices.Equal(got, both) {
+		t.Errorf("after ending: %q", got)
+	}
+	if n := e.count(`SELECT count(*) FROM vuln_mutes`); n != 2 {
+		t.Errorf("mute rows = %d, want 2 (ended ones are kept)", n)
 	}
 }
 

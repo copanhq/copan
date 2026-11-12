@@ -62,11 +62,14 @@ func (a *API) Handler() http.Handler {
 		r.Get("/vulns", a.vulns)
 		r.Get("/eol", a.eol)
 		r.Get("/packages", a.packages)
+		r.Get("/mutes", a.mutes)
 
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin)
 			r.Post("/servers", a.enroll)
 			r.Delete("/servers/{id}", a.deleteServer)
+			r.Post("/mutes", a.addMute)
+			r.Delete("/mutes/{id}", a.endMute)
 			r.Post("/checks/{id}/dns/accept", a.acceptDNS)
 			r.Patch("/checks/{id}/dns", a.updateDNS)
 			r.Get("/channel-types", a.channelTypes)

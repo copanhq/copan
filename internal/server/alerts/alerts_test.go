@@ -289,6 +289,17 @@ func TestVulnAndEOLRules(t *testing.T) {
 		t.Errorf("os eol alert: %+v", os)
 	}
 
+	// Muted fleet-wide: the alert resolves. The mute expires: it opens again.
+	exec(t, w.pool, `INSERT INTO vuln_mutes (vuln_id, justification, note, expires_at)
+		VALUES ('CVE-2024-0001', 'vulnerable_code_not_in_execute_path', 'query builder not used', now() + interval '1 hour')`)
+	if sum, _ := evaluate(t, e); sum.Resolved != 1 || sum.Opened != 0 {
+		t.Errorf("after mute: %+v, want the vuln alert resolved", sum)
+	}
+	exec(t, w.pool, `UPDATE vuln_mutes SET expires_at = now() - interval '1 second'`)
+	if sum, _ := evaluate(t, e); sum.Opened != 1 {
+		t.Errorf("after the mute expired: %+v, want the vuln alert open again", sum)
+	}
+
 	// The site is upgraded: lock file now pulls the fixed version.
 	exec(t, w.pool, `DELETE FROM site_packages`)
 	exec(t, w.pool, `UPDATE sites SET runtime = '{"php": "8.4"}' WHERE key = '/var/www/shop'`)

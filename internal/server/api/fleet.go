@@ -355,11 +355,7 @@ type siteRow struct {
 func siteRowFrom(id int64, domains []string, path, stack, fw string, runtime json.RawMessage, serverID int64, serverName string, seen time.Time) siteRow {
 	var rt map[string]string
 	json.Unmarshal(runtime, &rt)
-	name := path
-	if len(domains) > 0 {
-		name = domains[0]
-	}
-	return siteRow{ID: id, Name: name, Domains: domains, Path: path, Stack: stack, FrameworkVersion: fw,
+	return siteRow{ID: id, Name: vulns.SiteName(domains, path), Domains: domains, Path: path, Stack: stack, FrameworkVersion: fw,
 		Runtime: rt, ServerID: serverID, ServerName: serverName, SeenAt: seen}
 }
 
@@ -619,7 +615,8 @@ func (a *API) alerts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// vulns: ?severity=high (lowest shown) &all=1 (transitive + dev too).
+// vulns: ?severity=high (lowest shown) &all=1 (transitive + dev too)
+// &muted=include (muted sites too, marked).
 func (a *API) vulns(w http.ResponseWriter, r *http.Request) {
 	order := []string{vulns.SeverityCritical, vulns.SeverityHigh, vulns.SeverityMedium, vulns.SeverityLow, vulns.SeverityUnknown}
 	cut := slices.Index(order, r.URL.Query().Get("severity"))
@@ -627,7 +624,10 @@ func (a *API) vulns(w http.ResponseWriter, r *http.Request) {
 		cut = 1
 	}
 	all := r.URL.Query().Get("all") == "1"
-	groups, err := vulns.FleetVulns(r.Context(), a.q, vulns.FleetFilter{Severities: order[:cut+1], DirectOnly: !all, IncludeDev: all})
+	groups, err := vulns.FleetVulns(r.Context(), a.q, vulns.FleetFilter{
+		Severities: order[:cut+1], DirectOnly: !all, IncludeDev: all,
+		IncludeMuted: r.URL.Query().Get("muted") == "include",
+	})
 	if err != nil {
 		a.fail(w, r, err)
 		return

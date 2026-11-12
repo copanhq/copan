@@ -220,3 +220,14 @@ type Vuln struct {
 	WithdrawnAt *time.Time    `json:"withdrawn_at"`
 	FetchedAt   time.Time     `json:"fetched_at"`
 }
+
+type VulnMute struct {
+	ID            int64       `json:"id"`
+	VulnID        string      `json:"vuln_id"`
+	SiteID        pgtype.Int8 `json:"site_id"`
+	Justification string      `json:"justification"`
+	Note          string      `json:"note"`
+	CreatedBy     pgtype.Int8 `json:"created_by"`
+	CreatedAt     time.Time   `json:"created_at"`
+	ExpiresAt     *time.Time  `json:"expires_at"`
+}

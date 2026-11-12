@@ -25,6 +25,17 @@ type Affected struct {
 	FixedIn    []string `json:"fixed_in"`
 	Direct     bool     `json:"direct"`
 	Dev        bool     `json:"dev"`
+	// The mute covering this site, with FleetFilter.IncludeMuted; muted
+	// sites are left out otherwise.
+	Muted *Mute `json:"muted,omitempty"`
+}
+
+// Mute is an active vuln_mutes row as it applies to one affected site.
+type Mute struct {
+	ID            int64      `json:"id"`
+	Justification string     `json:"justification"`
+	Fleet         bool       `json:"fleet"` // muted on every site, not only this one
+	ExpiresAt     *time.Time `json:"expires_at"`
 }
 
 // VulnGroup is one vulnerability and every live site it affects.
@@ -44,6 +55,9 @@ type FleetFilter struct {
 	Severities []string // default: all
 	DirectOnly bool
 	IncludeDev bool
+	// Keep muted sites, marked with Affected.Muted. Default: leave them out,
+	// and a vulnerability muted on all its sites with them.
+	IncludeMuted bool
 }
 
 // FleetVulns groups vulnerable (package, site) pairs by vulnerability, worst first.
@@ -85,7 +99,7 @@ func FleetVulns(ctx context.Context, q *db.Queries, f FleetFilter) ([]VulnGroup,
 			g.FirstSeen = r.FirstSeenAt
 		}
 		a := Affected{
-			SiteID: r.SiteID, Site: siteName(r.Domains, r.Path), ServerID: r.ServerID, ServerName: r.ServerName,
+			SiteID: r.SiteID, Site: SiteName(r.Domains, r.Path), ServerID: r.ServerID, ServerName: r.ServerName,
 			Package: r.Package, Version: r.Version, FixedIn: r.FixedIn, Direct: r.Direct, Dev: r.Dev,
 		}
 		if j := slices.IndexFunc(g.Sites, func(x Affected) bool {
@@ -105,6 +119,9 @@ func FleetVulns(ctx context.Context, q *db.Queries, f FleetFilter) ([]VulnGroup,
 			slices.SortFunc(out[i].Sites[j].FixedIn, CompareVersions)
 		}
 	}
+	if out, err = applyMutes(ctx, q, out, f.IncludeMuted); err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(out, func(a, b VulnGroup) int {
 		if d := severityRank(a.Severity) - severityRank(b.Severity); d != 0 {
 			return d
@@ -117,6 +134,46 @@ func FleetVulns(ctx context.Context, q *db.Queries, f FleetFilter) ([]VulnGroup,
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	return out, nil
+}
+
+// applyMutes marks or drops the muted sites of each group. A mute on the
+// site wins over a fleet-wide one.
+func applyMutes(ctx context.Context, q *db.Queries, groups []VulnGroup, include bool) ([]VulnGroup, error) {
+	rows, err := q.ActiveMutes(ctx)
+	if err != nil || len(rows) == 0 {
+		return groups, err
+	}
+	type key struct {
+		vuln string
+		site int64 // 0: fleet-wide
+	}
+	mutes := make(map[key]Mute, len(rows))
+	for _, m := range rows {
+		k := key{m.VulnID, m.SiteID.Int64}
+		mutes[k] = Mute{ID: m.ID, Justification: m.Justification, Fleet: !m.SiteID.Valid, ExpiresAt: m.ExpiresAt}
+	}
+	out := groups[:0]
+	for _, g := range groups {
+		sites := g.Sites[:0]
+		for _, a := range g.Sites {
+			m, ok := mutes[key{g.ID, a.SiteID}]
+			if !ok {
+				m, ok = mutes[key{g.ID, 0}]
+			}
+			if ok {
+				if !include {
+					continue
+				}
+				a.Muted = &m
+			}
+			sites = append(sites, a)
+		}
+		if len(sites) > 0 {
+			g.Sites = sites
+			out = append(out, g)
+		}
+	}
 	return out, nil
 }
 
@@ -171,7 +228,7 @@ func FleetEOL(ctx context.Context, q *db.Queries, now time.Time) ([]SiteEOL, err
 		if len(comps) == 0 {
 			continue
 		}
-		e := SiteEOL{SiteID: s.ID, Site: siteName(s.Domains, s.Path), ServerID: s.ServerID, ServerName: s.ServerName}
+		e := SiteEOL{SiteID: s.ID, Site: SiteName(s.Domains, s.Path), ServerID: s.ServerID, ServerName: s.ServerName}
 		for _, c := range comps {
 			e.Statuses = append(e.Statuses, cat.Status(c, now))
 		}
@@ -180,7 +237,8 @@ func FleetEOL(ctx context.Context, q *db.Queries, now time.Time) ([]SiteEOL, err
 	return out, nil
 }
 
-func siteName(domains []string, path string) string {
+// SiteName is how a site is shown: its first domain, or its path.
+func SiteName(domains []string, path string) string {
 	if len(domains) > 0 {
 		return domains[0]
 	}
