@@ -12,7 +12,9 @@ sites:
   - domain: shop.company.tm
     path: /var/www/shop-front
     stack: nextjs
+    # Polled every minute: the @copan/next health route (docs/app-health.md).
     health_url: http://127.0.0.1:3000/api/_health
+    # health_token: same value as COPAN_HEALTH_TOKEN in the app's environment
     runtime:
       node: "20.11"
 

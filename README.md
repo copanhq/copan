@@ -37,10 +37,12 @@ Problems become alerts: one per problem, with a recovery message when it's fixed
 
 | Works today | Not built yet |
 | --- | --- |
-| Automatic site discovery from nginx, with stack and versions | App health from the framework libraries (`health_url` is stored but not polled) |
+| Automatic site discovery from nginx, with stack and versions | The framework libraries themselves (`copan/laravel`, `copan-django`, `@copan/next`) |
+| App health polled from each site's `health_url` ([contract](docs/app-health.md)) | |
+| Outdated direct dependencies per site and across the fleet, from Packagist, npm and PyPI | |
 | Lock files: `composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `requirements.txt`, `poetry.lock`, `uv.lock` | `bun.lockb` (binary), `Pipfile.lock` |
 | Uptime, SSL, domain expiry and DNS change checks | Content checks |
-| CVEs from OSV.dev with CVSS v3.1 and v4.0 scores, end-of-life from endoflife.date | Outdated packages and upgrade plans |
+| CVEs from OSV.dev with CVSS v3.1 and v4.0 scores, end-of-life from endoflife.date | Upgrade plans |
 | Alerts to Telegram, Slack, email and webhooks (generic, PagerDuty, Opsgenie) | Escalation and on-call rotations |
 | Dashboard with admin and viewer roles | Agent self-update |
 
@@ -56,6 +58,7 @@ Open these before you install. The dashboard itself loads nothing from third par
 | --- | --- | --- | --- | --- |
 | `api.osv.dev` | 443 | Vulnerabilities (`/v1/querybatch`, `/v1/vulns/{id}`) | Hourly | Vulnerability data goes stale |
 | `endoflife.date` | 443 | End-of-life dates (`/api/v1/products/…`) | Daily | End-of-life data goes stale |
+| `repo.packagist.org`, `registry.npmjs.org`, `pypi.org` | 443 | Latest releases of direct dependencies (`/p2/…`, `/{name}`, `/pypi/{name}/json`) | Each package once a day | Outdated packages go stale |
 | `api.telegram.org` | 443 | Telegram alerts | When an alert fires | Delivery is retried for a few hours, then marked failed |
 | `hooks.slack.com` | 443 | Slack alerts | When an alert fires | Same |
 | Your SMTP server | 587, or 465 / 25 | Email alerts | When an alert fires | Same |
@@ -83,7 +86,7 @@ RDAP and WHOIS servers depend on your domains. Common ones:
 
 The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host, run `whois -h whois.iana.org tm`. RDAP servers can redirect and nameservers differ per domain, so if you filter by hostname, the simplest rule is to allow outbound TCP 443, 80, 43 and 53, and UDP 53. DNS checks try UDP first and fall back to TCP. If something on the network answers DNS queries itself, DNS checks show `unknown` and say so, rather than reporting your domains as broken.
 
-`HTTPS_PROXY` is honoured for OSV, endoflife.date, Telegram, Slack, webhooks and RDAP. Email goes directly to your SMTP server. Uptime, SSL and WHOIS always connect directly.
+`HTTPS_PROXY` is honoured for OSV, endoflife.date, the package registries, Telegram, Slack, webhooks and RDAP. Email goes directly to your SMTP server. Uptime, SSL and WHOIS always connect directly.
 
 ### To the Çopan server (inbound)
 
@@ -282,6 +285,8 @@ sites:
     stack: nextjs        # laravel, django or nextjs
     runtime:
       node: "20.11"
+    health_url: http://127.0.0.1:3000/api/_health   # polled every minute, see docs/app-health.md
+    health_token: 3f6c0d4b9a8e7f21c5d0e9b8a7f6c5d4   # optional; the app's COPAN_HEALTH_TOKEN
 
 services:
   watch:
@@ -334,6 +339,9 @@ ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.He
 | Nameservers changed | The registry lists different nameservers than were approved (critical) |
 | DNS changed | A hostname's or domain's records differ from the approved ones; critical if the hostname no longer points at the server hosting the site |
 | DNS broken | No nameserver answers, a hostname doesn't exist, or a CNAME points at a name that doesn't resolve (2 runs in a row) |
+| App unhealthy | The site's health endpoint answers `fail`, or can't be read, twice in a row (critical); `warn` twice in a row is "App degraded" (warning) |
+| Failed jobs growing | The app's failed jobs count is higher than an hour ago |
+| Scheduler not running | The app's scheduler last ran more than 5 minutes before its latest health answer |
 
 The first DNS check of a domain is approved as it is. After that, any difference stays an alert until an admin presses **Accept change** on the site page, or DNS goes back. For hostnames behind a load balancer or CDN whose addresses rotate, turn on **Ignore address changes**.
 

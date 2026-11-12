@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
+	"github.com/copanhq/copan/internal/agent/apphealth"
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
@@ -293,5 +294,31 @@ func TestEnvelope(t *testing.T) {
 
 	if _, err := Envelope(struct{}{}, now); err == nil || !strings.Contains(err.Error(), "unsupported payload struct {}") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAppHealth(t *testing.T) {
+	jobs, last := int64(3), time.Date(2026, 11, 12, 10, 41, 0, 0, time.UTC)
+	env, err := Envelope(apphealth.Sample{Sites: []apphealth.Result{
+		{Path: "/var/www/shop", Domain: "shop.example.com", URL: "http://127.0.0.1/h", Status: apphealth.Warn, HTTPStatus: 200,
+			Latency: 42 * time.Millisecond, FailedJobs: &jobs, SchedulerLastRunAt: &last, Debug: true, Environment: "production",
+			Checks: []apphealth.Check{{Name: "queue", Status: apphealth.Warn, Message: "slow", Duration: 7 * time.Millisecond}}},
+		{Domain: "next.example.com", Status: apphealth.Unreachable, Error: "connection refused"},
+	}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := env.GetAppHealth().GetSites()
+	if len(s) != 2 {
+		t.Fatalf("sites = %d", len(s))
+	}
+	a, b := s[0], s[1]
+	if a.GetStatus() != agentv1.HealthStatus_HEALTH_STATUS_WARN || a.GetLatencyMs() != 42 || a.GetFailedJobs() != 3 || a.QueueSize != nil ||
+		!a.GetSchedulerLastRunAt().AsTime().Equal(last) || !a.GetDebug() || a.GetChecks()[0].GetDurationMs() != 7 ||
+		a.GetChecks()[0].GetStatus() != agentv1.HealthStatus_HEALTH_STATUS_WARN {
+		t.Errorf("first = %v (an absent queue_size must stay absent)", a)
+	}
+	if b.GetStatus() != agentv1.HealthStatus_HEALTH_STATUS_UNREACHABLE || b.GetError() != "connection refused" || b.GetSchedulerLastRunAt() != nil {
+		t.Errorf("second = %v", b)
 	}
 }

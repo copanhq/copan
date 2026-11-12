@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -597,5 +598,73 @@ func TestFixtureInventories(t *testing.T) {
 	}
 	if n := h.count(`SELECT count(*) FROM sites WHERE detail ? 'backends'`); n == 0 {
 		t.Error("site detail lost backends")
+	}
+}
+
+func healthEnv(at time.Time, sites ...*agentv1.AppHealth) *agentv1.Envelope {
+	return &agentv1.Envelope{Id: newID(at), CollectedAt: timestamppb.New(at), Payload: &agentv1.Envelope_AppHealth{AppHealth: &agentv1.AppHealthSample{Sites: sites}}}
+}
+
+func TestAppHealth(t *testing.T) {
+	h := newHarness(t)
+	c, id := h.enrolled("web-01")
+	ctx := context.Background()
+	// shop (with a path); two path-less sites behind one domain; next.example.com path-less.
+	proxied := func(domain, backend string) *agentv1.Site {
+		return &agentv1.Site{Domains: []string{domain}, Stack: agentv1.Stack_STACK_NEXTJS,
+			Backends: []*agentv1.Backend{{Kind: agentv1.BackendKind_BACKEND_KIND_PROXY, Addr: backend}}}
+	}
+	h.report(c, invEnv(t0, shop("sha256:a"), proxied("next.example.com", "127.0.0.1:3000"),
+		proxied("shared.example.com", "127.0.0.1:3001"), proxied("shared.example.com", "127.0.0.1:3002")))
+	sites, _ := h.q.ListSites(ctx, id)
+	key := map[string]int64{}
+	for _, s := range sites {
+		key[s.Key] = s.ID
+	}
+	shopID, nextID := key["/var/www/shop"], key["nopath:next.example.com|127.0.0.1:3000"]
+
+	jobs := int64(3)
+	ok := func(path, domain string) *agentv1.AppHealth {
+		return &agentv1.AppHealth{Path: path, Domain: domain, Url: "http://127.0.0.1/h", Status: agentv1.HealthStatus_HEALTH_STATUS_OK,
+			HttpStatus: 200, LatencyMs: 12, FailedJobs: &jobs, Environment: "production",
+			Checks: []*agentv1.HealthCheck{{Name: "database", Status: agentv1.HealthStatus_HEALTH_STATUS_OK, DurationMs: 3}}}
+	}
+	failing := &agentv1.AppHealth{Path: "/var/www/shop", Domain: "shop.example.com", Url: "http://127.0.0.1/h",
+		Status: agentv1.HealthStatus_HEALTH_STATUS_FAIL, HttpStatus: 503,
+		Checks: []*agentv1.HealthCheck{{Name: "database", Status: agentv1.HealthStatus_HEALTH_STATUS_FAIL, Message: strings.Repeat("x", 2000)}}}
+
+	first := healthEnv(t0.Add(time.Minute),
+		ok("/var/www/shop", "shop.example.com"), // by path
+		ok("", "next.example.com"),              // path-less: by domain
+		ok("", "shared.example.com"),            // two sites: dropped
+		ok("/var/www/gone", "nowhere.example.com"))
+	h.report(c, first)
+	h.report(c, first) // retry: nothing twice
+	h.report(c, healthEnv(t0.Add(2*time.Minute), failing))
+	h.report(c, healthEnv(t0.Add(3*time.Minute), failing))
+	h.report(c, healthEnv(t0.Add(90*time.Second), ok("/var/www/shop", ""))) // late, from the agent's queue
+
+	if n := h.count("SELECT count(*) FROM app_health"); n != 2 {
+		t.Errorf("app_health rows = %d, want shop and next", n)
+	}
+	got, err := h.q.GetAppHealth(ctx, shopID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "fail" || got.Streak != 2 || !got.ChangedAt.Equal(t0.Add(2*time.Minute)) || !got.CheckedAt.Equal(t0.Add(3*time.Minute)) ||
+		got.FailedJobs.Valid || got.HttpStatus.Int32 != 503 {
+		t.Errorf("shop = %+v (the late ok answer must not win)", got)
+	}
+	var checks []map[string]any
+	json.Unmarshal(got.Checks, &checks)
+	if len(checks) != 1 || len([]rune(checks[0]["message"].(string))) != 500 {
+		t.Errorf("checks = %d, message clipped to %d runes", len(checks), len([]rune(fmt.Sprint(checks[0]["message"]))))
+	}
+	if next, _ := h.q.GetAppHealth(ctx, nextID); next.Status != "ok" || next.FailedJobs.Int64 != 3 || next.Environment != "production" {
+		t.Errorf("next = %+v", next)
+	}
+	// History: every answer once, late ones included.
+	if n := h.count("SELECT count(*) FROM app_health_runs WHERE site_id = $1", shopID); n != 4 {
+		t.Errorf("shop runs = %d, want 4", n)
 	}
 }

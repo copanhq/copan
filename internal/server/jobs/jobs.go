@@ -25,6 +25,7 @@ import (
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/notify"
+	"github.com/copanhq/copan/internal/server/outdated"
 	"github.com/copanhq/copan/internal/server/secrets"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
@@ -36,6 +37,8 @@ type Deps struct {
 	Log     *slog.Logger
 	OSV     *vulns.OSV
 	EOL     *vulns.EndOfLife
+	// Registries for latest package versions (Packagist, npm, PyPI).
+	Registry *outdated.Registry
 	// Secrets opens the alert channel configs.
 	Secrets *secrets.Box
 
@@ -101,6 +104,14 @@ func (EOLSyncArgs) Kind() string { return "eol_sync" }
 
 func (EOLSyncArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: 3} }
 
+// LatestSyncArgs: look up latest releases of direct dependencies not
+// looked up in 20h. Hourly, so a new dependency is known within the hour.
+type LatestSyncArgs struct{}
+
+func (LatestSyncArgs) Kind() string { return "latest_sync" }
+
+func (LatestSyncArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: 3} }
+
 type PruneArgs struct{}
 
 func (PruneArgs) Kind() string { return "prune" }
@@ -127,6 +138,9 @@ func NewClient(d Deps) (*river.Client[pgx.Tx], error) {
 	if d.EOL == nil {
 		d.EOL = vulns.NewEndOfLife()
 	}
+	if d.Registry == nil {
+		d.Registry = outdated.NewRegistry()
+	}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &scheduleWorker{d: d})
 	river.AddWorker(workers, &runCheckWorker{d: d})
@@ -135,6 +149,7 @@ func NewClient(d Deps) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &pruneWorker{d: d})
 	river.AddWorker(workers, &vulnSyncWorker{d: d})
 	river.AddWorker(workers, &eolSyncWorker{d: d})
+	river.AddWorker(workers, &latestSyncWorker{d: d})
 
 	every := func(d, def time.Duration) time.Duration {
 		if d > 0 {
@@ -157,6 +172,7 @@ func NewClient(d Deps) (*river.Client[pgx.Tx], error) {
 			periodic(time.Hour, PruneArgs{}),
 			periodic(time.Hour, VulnSyncArgs{}),
 			periodic(24*time.Hour, EOLSyncArgs{}),
+			periodic(time.Hour, LatestSyncArgs{}),
 		},
 		FetchPollInterval:           time.Second,
 		CompletedJobRetentionPeriod: 6 * time.Hour,
@@ -370,6 +386,21 @@ func (w *eolSyncWorker) Work(ctx context.Context, _ *river.Job[EOLSyncArgs]) err
 	n, err := vulns.SyncEOL(ctx, w.d.Pool, w.d.EOL, w.d.Log)
 	if n > 0 {
 		w.d.Log.Info("end-of-life data synced", "products", n)
+	}
+	return err
+}
+
+type latestSyncWorker struct {
+	river.WorkerDefaults[LatestSyncArgs]
+	d Deps
+}
+
+func (w *latestSyncWorker) Timeout(*river.Job[LatestSyncArgs]) time.Duration { return 30 * time.Minute }
+
+func (w *latestSyncWorker) Work(ctx context.Context, _ *river.Job[LatestSyncArgs]) error {
+	r, err := (&outdated.Syncer{Pool: w.d.Pool, Registry: w.d.Registry, Log: w.d.Log}).Sync(ctx)
+	if r.Checked+r.Failed > 0 {
+		w.d.Log.Info("latest package versions synced", "checked", r.Checked, "not_in_registry", r.NotFound, "failed", r.Failed)
 	}
 	return err
 }

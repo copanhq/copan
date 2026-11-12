@@ -37,6 +37,7 @@ var routeClasses = map[string]string{
 	"GET /eol":                      "scoped",
 	"GET /packages":                 "scoped",
 	"GET /mutes":                    "scoped",
+	"GET /outdated":                 "scoped",
 
 	"POST /servers":                "admin",
 	"DELETE /servers/{id}":         "admin",
@@ -139,6 +140,9 @@ func seedTwoClients(e *env) scopeFixture {
 	e.exec(`INSERT INTO site_vulns (site_id, vuln_id, package_id, direct, dev, opened_at)
 		SELECT $1::bigint, 'GHSA-a', id, true, false, now() FROM packages WHERE name = 'acme/pkg'
 		UNION ALL SELECT $2::bigint, 'GHSA-s', id, true, false, now() FROM packages WHERE name = 'secret/pkg'`, f.siteA, f.siteB)
+	e.exec(`INSERT INTO package_latest (ecosystem, name, latest, by_major, checked_at) VALUES
+		('composer', 'acme/pkg', '2.0.0', '{"1": "1.4.0", "2": "2.0.0"}', now()),
+		('composer', 'secret/pkg', '2.0.0', '{"2": "2.0.0"}', now())`)
 	e.exec(`INSERT INTO vuln_mutes (vuln_id, site_id, justification, note) VALUES
 		('CVE-2099-0001', $1, 'risk_accepted', 'a note'),
 		('CVE-2099-7777', $2, 'risk_accepted', 'secret note'),
@@ -179,6 +183,7 @@ func TestScopedUserSeesOnlyTheirSites(t *testing.T) {
 		{"GET /packages", "/packages?q=pkg", "acme/pkg", ""},
 		{"GET /packages", "/packages?name=secret/pkg", "", ""},
 		{"GET /mutes", "/mutes?all=1", "a note", ""},
+		{"GET /outdated", "/outdated", "acme/pkg", ""},
 	} {
 		if routeClasses[tc.route] != "scoped" {
 			t.Errorf("%s: not a scoped route", tc.route)
@@ -205,7 +210,7 @@ func TestScopedUserSeesOnlyTheirSites(t *testing.T) {
 		if class == "scoped" && !slices.ContainsFunc([]string{
 			"GET /overview", "GET /servers", "GET /servers/{id}", "GET /servers/{id}/metrics", "GET /sites", "GET /sites/{id}",
 			"GET /sites/{id}/deploys", "GET /sites/{id}/vulns/history", "GET /checks/{id}/runs", "GET /alerts", "GET /vulns",
-			"GET /eol", "GET /packages", "GET /mutes",
+			"GET /eol", "GET /packages", "GET /mutes", "GET /outdated",
 		}, func(r string) bool { return r == route }) {
 			t.Errorf("%s is scoped but not tested here", route)
 		}

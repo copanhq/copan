@@ -35,6 +35,7 @@ message Envelope {
     MetricsSample metrics = 10;
     Host host = 11;
     Inventory inventory = 12;
+    AppHealthSample app_health = 13;
   }
 }
 
@@ -244,4 +245,61 @@ message Package {
   bool direct = 5;
   // Development-only dependency.
   bool dev = 6;
+}
+
+// ---- app health ----
+//
+// The framework libraries (copan/laravel, copan-django, @copan/next) answer
+// on a local URL that agent.yaml sets per site as health_url; the agent
+// polls it every minute and reports the results here. The JSON the
+// libraries return is specified in docs/app-health.md; this is what the
+// agent makes of it.
+
+// One polling round: every site with a health_url.
+message AppHealthSample {
+  repeated AppHealth sites = 1;
+}
+
+enum HealthStatus {
+  HEALTH_STATUS_UNSPECIFIED = 0;
+  // Everything the app checked works.
+  HEALTH_STATUS_OK = 1;
+  // Works, with something to look at (a slow cache, debug mode on).
+  HEALTH_STATUS_WARN = 2;
+  // The app says it is broken (database down), or answered with HTTP 5xx.
+  HEALTH_STATUS_FAIL = 3;
+  // No usable answer: connection refused, timeout, not the health JSON.
+  HEALTH_STATUS_UNREACHABLE = 4;
+}
+
+message AppHealth {
+  // Which site: Site.path, or for a path-less site its first domain.
+  string path = 1;
+  string domain = 2;
+  string url = 3;
+  HealthStatus status = 4;
+  // 0 when there was no HTTP answer.
+  uint32 http_status = 5;
+  uint32 latency_ms = 6;
+  // Why the answer was unusable (UNREACHABLE), for people.
+  string error = 7;
+  // The app's own checks: database, cache, queue, storage, ...
+  repeated HealthCheck checks = 8;
+  // Queue state, when the app has a queue.
+  optional int64 failed_jobs = 9;
+  optional int64 queue_size = 10;
+  // When the app's scheduler last ran (Laravel's schedule:run, Celery beat, cron).
+  google.protobuf.Timestamp scheduler_last_run_at = 11;
+  optional int64 pending_migrations = 12;
+  // Debug mode on (APP_DEBUG, DEBUG = True): a production risk.
+  bool debug = 13;
+  // "production", "staging", ...
+  string environment = 14;
+}
+
+message HealthCheck {
+  string name = 1;
+  HealthStatus status = 2;
+  string message = 3;
+  uint32 duration_ms = 4;
 }

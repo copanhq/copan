@@ -8,6 +8,7 @@ import (
 	"time"
 
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
+	"github.com/copanhq/copan/internal/agent/apphealth"
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
 	"github.com/copanhq/copan/internal/agent/metrics"
@@ -25,6 +26,8 @@ func Envelope(v any, now time.Time) (*agentv1.Envelope, error) {
 		e.Payload = &agentv1.Envelope_Host{Host: Host(v)}
 	case discover.Result:
 		e.Payload = &agentv1.Envelope_Inventory{Inventory: Inventory(v)}
+	case apphealth.Sample:
+		e.Payload = &agentv1.Envelope_AppHealth{AppHealth: AppHealth(v)}
 	default:
 		return nil, fmt.Errorf("wire: unsupported payload %T", v)
 	}

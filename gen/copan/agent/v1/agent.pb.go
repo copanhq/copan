@@ -241,6 +241,65 @@ func (Ecosystem) EnumDescriptor() ([]byte, []int) {
 	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{3}
 }
 
+type HealthStatus int32
+
+const (
+	HealthStatus_HEALTH_STATUS_UNSPECIFIED HealthStatus = 0
+	// Everything the app checked works.
+	HealthStatus_HEALTH_STATUS_OK HealthStatus = 1
+	// Works, with something to look at (a slow cache, debug mode on).
+	HealthStatus_HEALTH_STATUS_WARN HealthStatus = 2
+	// The app says it is broken (database down), or answered with HTTP 5xx.
+	HealthStatus_HEALTH_STATUS_FAIL HealthStatus = 3
+	// No usable answer: connection refused, timeout, not the health JSON.
+	HealthStatus_HEALTH_STATUS_UNREACHABLE HealthStatus = 4
+)
+
+// Enum value maps for HealthStatus.
+var (
+	HealthStatus_name = map[int32]string{
+		0: "HEALTH_STATUS_UNSPECIFIED",
+		1: "HEALTH_STATUS_OK",
+		2: "HEALTH_STATUS_WARN",
+		3: "HEALTH_STATUS_FAIL",
+		4: "HEALTH_STATUS_UNREACHABLE",
+	}
+	HealthStatus_value = map[string]int32{
+		"HEALTH_STATUS_UNSPECIFIED": 0,
+		"HEALTH_STATUS_OK":          1,
+		"HEALTH_STATUS_WARN":        2,
+		"HEALTH_STATUS_FAIL":        3,
+		"HEALTH_STATUS_UNREACHABLE": 4,
+	}
+)
+
+func (x HealthStatus) Enum() *HealthStatus {
+	p := new(HealthStatus)
+	*p = x
+	return p
+}
+
+func (x HealthStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HealthStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_copan_agent_v1_agent_proto_enumTypes[4].Descriptor()
+}
+
+func (HealthStatus) Type() protoreflect.EnumType {
+	return &file_copan_agent_v1_agent_proto_enumTypes[4]
+}
+
+func (x HealthStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HealthStatus.Descriptor instead.
+func (HealthStatus) EnumDescriptor() ([]byte, []int) {
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+}
+
 type ReportRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	AgentVersion string                 `protobuf:"bytes,1,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
@@ -313,6 +372,7 @@ type Envelope struct {
 	//	*Envelope_Metrics
 	//	*Envelope_Host
 	//	*Envelope_Inventory
+	//	*Envelope_AppHealth
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -396,6 +456,15 @@ func (x *Envelope) GetInventory() *Inventory {
 	return nil
 }
 
+func (x *Envelope) GetAppHealth() *AppHealthSample {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_AppHealth); ok {
+			return x.AppHealth
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Payload interface {
 	isEnvelope_Payload()
 }
@@ -412,11 +481,17 @@ type Envelope_Inventory struct {
 	Inventory *Inventory `protobuf:"bytes,12,opt,name=inventory,proto3,oneof"`
 }
 
+type Envelope_AppHealth struct {
+	AppHealth *AppHealthSample `protobuf:"bytes,13,opt,name=app_health,json=appHealth,proto3,oneof"`
+}
+
 func (*Envelope_Metrics) isEnvelope_Payload() {}
 
 func (*Envelope_Host) isEnvelope_Payload() {}
 
 func (*Envelope_Inventory) isEnvelope_Payload() {}
+
+func (*Envelope_AppHealth) isEnvelope_Payload() {}
 
 type ReportResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1571,6 +1646,275 @@ func (x *Package) GetDev() bool {
 	return false
 }
 
+// One polling round: every site with a health_url.
+type AppHealthSample struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sites         []*AppHealth           `protobuf:"bytes,1,rep,name=sites,proto3" json:"sites,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppHealthSample) Reset() {
+	*x = AppHealthSample{}
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppHealthSample) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppHealthSample) ProtoMessage() {}
+
+func (x *AppHealthSample) ProtoReflect() protoreflect.Message {
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppHealthSample.ProtoReflect.Descriptor instead.
+func (*AppHealthSample) Descriptor() ([]byte, []int) {
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *AppHealthSample) GetSites() []*AppHealth {
+	if x != nil {
+		return x.Sites
+	}
+	return nil
+}
+
+type AppHealth struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Which site: Site.path, or for a path-less site its first domain.
+	Path   string       `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Domain string       `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
+	Url    string       `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Status HealthStatus `protobuf:"varint,4,opt,name=status,proto3,enum=copan.agent.v1.HealthStatus" json:"status,omitempty"`
+	// 0 when there was no HTTP answer.
+	HttpStatus uint32 `protobuf:"varint,5,opt,name=http_status,json=httpStatus,proto3" json:"http_status,omitempty"`
+	LatencyMs  uint32 `protobuf:"varint,6,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
+	// Why the answer was unusable (UNREACHABLE), for people.
+	Error string `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
+	// The app's own checks: database, cache, queue, storage, ...
+	Checks []*HealthCheck `protobuf:"bytes,8,rep,name=checks,proto3" json:"checks,omitempty"`
+	// Queue state, when the app has a queue.
+	FailedJobs *int64 `protobuf:"varint,9,opt,name=failed_jobs,json=failedJobs,proto3,oneof" json:"failed_jobs,omitempty"`
+	QueueSize  *int64 `protobuf:"varint,10,opt,name=queue_size,json=queueSize,proto3,oneof" json:"queue_size,omitempty"`
+	// When the app's scheduler last ran (Laravel's schedule:run, Celery beat, cron).
+	SchedulerLastRunAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=scheduler_last_run_at,json=schedulerLastRunAt,proto3" json:"scheduler_last_run_at,omitempty"`
+	PendingMigrations  *int64                 `protobuf:"varint,12,opt,name=pending_migrations,json=pendingMigrations,proto3,oneof" json:"pending_migrations,omitempty"`
+	// Debug mode on (APP_DEBUG, DEBUG = True): a production risk.
+	Debug bool `protobuf:"varint,13,opt,name=debug,proto3" json:"debug,omitempty"`
+	// "production", "staging", ...
+	Environment   string `protobuf:"bytes,14,opt,name=environment,proto3" json:"environment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppHealth) Reset() {
+	*x = AppHealth{}
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppHealth) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppHealth) ProtoMessage() {}
+
+func (x *AppHealth) ProtoReflect() protoreflect.Message {
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppHealth.ProtoReflect.Descriptor instead.
+func (*AppHealth) Descriptor() ([]byte, []int) {
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *AppHealth) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *AppHealth) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *AppHealth) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *AppHealth) GetStatus() HealthStatus {
+	if x != nil {
+		return x.Status
+	}
+	return HealthStatus_HEALTH_STATUS_UNSPECIFIED
+}
+
+func (x *AppHealth) GetHttpStatus() uint32 {
+	if x != nil {
+		return x.HttpStatus
+	}
+	return 0
+}
+
+func (x *AppHealth) GetLatencyMs() uint32 {
+	if x != nil {
+		return x.LatencyMs
+	}
+	return 0
+}
+
+func (x *AppHealth) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *AppHealth) GetChecks() []*HealthCheck {
+	if x != nil {
+		return x.Checks
+	}
+	return nil
+}
+
+func (x *AppHealth) GetFailedJobs() int64 {
+	if x != nil && x.FailedJobs != nil {
+		return *x.FailedJobs
+	}
+	return 0
+}
+
+func (x *AppHealth) GetQueueSize() int64 {
+	if x != nil && x.QueueSize != nil {
+		return *x.QueueSize
+	}
+	return 0
+}
+
+func (x *AppHealth) GetSchedulerLastRunAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SchedulerLastRunAt
+	}
+	return nil
+}
+
+func (x *AppHealth) GetPendingMigrations() int64 {
+	if x != nil && x.PendingMigrations != nil {
+		return *x.PendingMigrations
+	}
+	return 0
+}
+
+func (x *AppHealth) GetDebug() bool {
+	if x != nil {
+		return x.Debug
+	}
+	return false
+}
+
+func (x *AppHealth) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+type HealthCheck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Status        HealthStatus           `protobuf:"varint,2,opt,name=status,proto3,enum=copan.agent.v1.HealthStatus" json:"status,omitempty"`
+	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	DurationMs    uint32                 `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HealthCheck) Reset() {
+	*x = HealthCheck{}
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HealthCheck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HealthCheck) ProtoMessage() {}
+
+func (x *HealthCheck) ProtoReflect() protoreflect.Message {
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HealthCheck.ProtoReflect.Descriptor instead.
+func (*HealthCheck) Descriptor() ([]byte, []int) {
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *HealthCheck) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *HealthCheck) GetStatus() HealthStatus {
+	if x != nil {
+		return x.Status
+	}
+	return HealthStatus_HEALTH_STATUS_UNSPECIFIED
+}
+
+func (x *HealthCheck) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *HealthCheck) GetDurationMs() uint32 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
 var File_copan_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_copan_agent_v1_agent_proto_rawDesc = "" +
@@ -1580,14 +1924,16 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\ragent_version\x18\x01 \x01(\tR\fagentVersion\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x02 \x01(\tR\tmachineId\x126\n" +
-	"\tenvelopes\x18\x03 \x03(\v2\x18.copan.agent.v1.EnvelopeR\tenvelopes\"\x86\x02\n" +
+	"\tenvelopes\x18\x03 \x03(\v2\x18.copan.agent.v1.EnvelopeR\tenvelopes\"\xc8\x02\n" +
 	"\bEnvelope\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12=\n" +
 	"\fcollected_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vcollectedAt\x129\n" +
 	"\ametrics\x18\n" +
 	" \x01(\v2\x1d.copan.agent.v1.MetricsSampleH\x00R\ametrics\x12*\n" +
 	"\x04host\x18\v \x01(\v2\x14.copan.agent.v1.HostH\x00R\x04host\x129\n" +
-	"\tinventory\x18\f \x01(\v2\x19.copan.agent.v1.InventoryH\x00R\tinventoryB\t\n" +
+	"\tinventory\x18\f \x01(\v2\x19.copan.agent.v1.InventoryH\x00R\tinventory\x12@\n" +
+	"\n" +
+	"app_health\x18\r \x01(\v2\x1f.copan.agent.v1.AppHealthSampleH\x00R\tappHealthB\t\n" +
 	"\apayload\"\xb2\x01\n" +
 	"\x0eReportResponse\x12!\n" +
 	"\faccepted_ids\x18\x01 \x03(\tR\vacceptedIds\x12;\n" +
@@ -1687,7 +2033,38 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12\x12\n" +
 	"\x04purl\x18\x04 \x01(\tR\x04purl\x12\x16\n" +
 	"\x06direct\x18\x05 \x01(\bR\x06direct\x12\x10\n" +
-	"\x03dev\x18\x06 \x01(\bR\x03dev*h\n" +
+	"\x03dev\x18\x06 \x01(\bR\x03dev\"B\n" +
+	"\x0fAppHealthSample\x12/\n" +
+	"\x05sites\x18\x01 \x03(\v2\x19.copan.agent.v1.AppHealthR\x05sites\"\xc5\x04\n" +
+	"\tAppHealth\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06domain\x18\x02 \x01(\tR\x06domain\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x124\n" +
+	"\x06status\x18\x04 \x01(\x0e2\x1c.copan.agent.v1.HealthStatusR\x06status\x12\x1f\n" +
+	"\vhttp_status\x18\x05 \x01(\rR\n" +
+	"httpStatus\x12\x1d\n" +
+	"\n" +
+	"latency_ms\x18\x06 \x01(\rR\tlatencyMs\x12\x14\n" +
+	"\x05error\x18\a \x01(\tR\x05error\x123\n" +
+	"\x06checks\x18\b \x03(\v2\x1b.copan.agent.v1.HealthCheckR\x06checks\x12$\n" +
+	"\vfailed_jobs\x18\t \x01(\x03H\x00R\n" +
+	"failedJobs\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"queue_size\x18\n" +
+	" \x01(\x03H\x01R\tqueueSize\x88\x01\x01\x12M\n" +
+	"\x15scheduler_last_run_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x12schedulerLastRunAt\x122\n" +
+	"\x12pending_migrations\x18\f \x01(\x03H\x02R\x11pendingMigrations\x88\x01\x01\x12\x14\n" +
+	"\x05debug\x18\r \x01(\bR\x05debug\x12 \n" +
+	"\venvironment\x18\x0e \x01(\tR\venvironmentB\x0e\n" +
+	"\f_failed_jobsB\r\n" +
+	"\v_queue_sizeB\x15\n" +
+	"\x13_pending_migrations\"\x92\x01\n" +
+	"\vHealthCheck\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x1c.copan.agent.v1.HealthStatusR\x06status\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\rR\n" +
+	"durationMs*h\n" +
 	"\x05Stack\x12\x15\n" +
 	"\x11STACK_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTACK_UNKNOWN\x10\x01\x12\x11\n" +
@@ -1708,7 +2085,13 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\x15ECOSYSTEM_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ECOSYSTEM_COMPOSER\x10\x01\x12\x11\n" +
 	"\rECOSYSTEM_NPM\x10\x02\x12\x12\n" +
-	"\x0eECOSYSTEM_PYPI\x10\x032\xa6\x01\n" +
+	"\x0eECOSYSTEM_PYPI\x10\x03*\x92\x01\n" +
+	"\fHealthStatus\x12\x1d\n" +
+	"\x19HEALTH_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10HEALTH_STATUS_OK\x10\x01\x12\x16\n" +
+	"\x12HEALTH_STATUS_WARN\x10\x02\x12\x16\n" +
+	"\x12HEALTH_STATUS_FAIL\x10\x03\x12\x1d\n" +
+	"\x19HEALTH_STATUS_UNREACHABLE\x10\x042\xa6\x01\n" +
 	"\fAgentService\x12M\n" +
 	"\bRegister\x12\x1f.copan.agent.v1.RegisterRequest\x1a .copan.agent.v1.RegisterResponse\x12G\n" +
 	"\x06Report\x12\x1d.copan.agent.v1.ReportRequest\x1a\x1e.copan.agent.v1.ReportResponseB\xaf\x01\n" +
@@ -1727,64 +2110,74 @@ func file_copan_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_copan_agent_v1_agent_proto_rawDescData
 }
 
-var file_copan_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_copan_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_copan_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_copan_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_copan_agent_v1_agent_proto_goTypes = []any{
 	(Stack)(0),                    // 0: copan.agent.v1.Stack
 	(Source)(0),                   // 1: copan.agent.v1.Source
 	(BackendKind)(0),              // 2: copan.agent.v1.BackendKind
 	(Ecosystem)(0),                // 3: copan.agent.v1.Ecosystem
-	(*ReportRequest)(nil),         // 4: copan.agent.v1.ReportRequest
-	(*Envelope)(nil),              // 5: copan.agent.v1.Envelope
-	(*ReportResponse)(nil),        // 6: copan.agent.v1.ReportResponse
-	(*Instructions)(nil),          // 7: copan.agent.v1.Instructions
-	(*RegisterRequest)(nil),       // 8: copan.agent.v1.RegisterRequest
-	(*RegisterResponse)(nil),      // 9: copan.agent.v1.RegisterResponse
-	(*MetricsSample)(nil),         // 10: copan.agent.v1.MetricsSample
-	(*Metric)(nil),                // 11: copan.agent.v1.Metric
-	(*Host)(nil),                  // 12: copan.agent.v1.Host
-	(*OperatingSystem)(nil),       // 13: copan.agent.v1.OperatingSystem
-	(*CPU)(nil),                   // 14: copan.agent.v1.CPU
-	(*Mount)(nil),                 // 15: copan.agent.v1.Mount
-	(*Service)(nil),               // 16: copan.agent.v1.Service
-	(*Inventory)(nil),             // 17: copan.agent.v1.Inventory
-	(*Site)(nil),                  // 18: copan.agent.v1.Site
-	(*Backend)(nil),               // 19: copan.agent.v1.Backend
-	(*Package)(nil),               // 20: copan.agent.v1.Package
-	nil,                           // 21: copan.agent.v1.Site.RuntimeEntry
-	(*timestamppb.Timestamp)(nil), // 22: google.protobuf.Timestamp
+	(HealthStatus)(0),             // 4: copan.agent.v1.HealthStatus
+	(*ReportRequest)(nil),         // 5: copan.agent.v1.ReportRequest
+	(*Envelope)(nil),              // 6: copan.agent.v1.Envelope
+	(*ReportResponse)(nil),        // 7: copan.agent.v1.ReportResponse
+	(*Instructions)(nil),          // 8: copan.agent.v1.Instructions
+	(*RegisterRequest)(nil),       // 9: copan.agent.v1.RegisterRequest
+	(*RegisterResponse)(nil),      // 10: copan.agent.v1.RegisterResponse
+	(*MetricsSample)(nil),         // 11: copan.agent.v1.MetricsSample
+	(*Metric)(nil),                // 12: copan.agent.v1.Metric
+	(*Host)(nil),                  // 13: copan.agent.v1.Host
+	(*OperatingSystem)(nil),       // 14: copan.agent.v1.OperatingSystem
+	(*CPU)(nil),                   // 15: copan.agent.v1.CPU
+	(*Mount)(nil),                 // 16: copan.agent.v1.Mount
+	(*Service)(nil),               // 17: copan.agent.v1.Service
+	(*Inventory)(nil),             // 18: copan.agent.v1.Inventory
+	(*Site)(nil),                  // 19: copan.agent.v1.Site
+	(*Backend)(nil),               // 20: copan.agent.v1.Backend
+	(*Package)(nil),               // 21: copan.agent.v1.Package
+	(*AppHealthSample)(nil),       // 22: copan.agent.v1.AppHealthSample
+	(*AppHealth)(nil),             // 23: copan.agent.v1.AppHealth
+	(*HealthCheck)(nil),           // 24: copan.agent.v1.HealthCheck
+	nil,                           // 25: copan.agent.v1.Site.RuntimeEntry
+	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
 }
 var file_copan_agent_v1_agent_proto_depIdxs = []int32{
-	5,  // 0: copan.agent.v1.ReportRequest.envelopes:type_name -> copan.agent.v1.Envelope
-	22, // 1: copan.agent.v1.Envelope.collected_at:type_name -> google.protobuf.Timestamp
-	10, // 2: copan.agent.v1.Envelope.metrics:type_name -> copan.agent.v1.MetricsSample
-	12, // 3: copan.agent.v1.Envelope.host:type_name -> copan.agent.v1.Host
-	17, // 4: copan.agent.v1.Envelope.inventory:type_name -> copan.agent.v1.Inventory
-	22, // 5: copan.agent.v1.ReportResponse.server_time:type_name -> google.protobuf.Timestamp
-	7,  // 6: copan.agent.v1.ReportResponse.instructions:type_name -> copan.agent.v1.Instructions
-	11, // 7: copan.agent.v1.MetricsSample.metrics:type_name -> copan.agent.v1.Metric
-	13, // 8: copan.agent.v1.Host.os:type_name -> copan.agent.v1.OperatingSystem
-	22, // 9: copan.agent.v1.Host.boot_time:type_name -> google.protobuf.Timestamp
-	14, // 10: copan.agent.v1.Host.cpu:type_name -> copan.agent.v1.CPU
-	15, // 11: copan.agent.v1.Host.mounts:type_name -> copan.agent.v1.Mount
-	16, // 12: copan.agent.v1.Host.services:type_name -> copan.agent.v1.Service
-	18, // 13: copan.agent.v1.Inventory.sites:type_name -> copan.agent.v1.Site
-	0,  // 14: copan.agent.v1.Site.stack:type_name -> copan.agent.v1.Stack
-	21, // 15: copan.agent.v1.Site.runtime:type_name -> copan.agent.v1.Site.RuntimeEntry
-	19, // 16: copan.agent.v1.Site.backends:type_name -> copan.agent.v1.Backend
-	1,  // 17: copan.agent.v1.Site.source:type_name -> copan.agent.v1.Source
-	20, // 18: copan.agent.v1.Site.packages:type_name -> copan.agent.v1.Package
-	2,  // 19: copan.agent.v1.Backend.kind:type_name -> copan.agent.v1.BackendKind
-	3,  // 20: copan.agent.v1.Package.ecosystem:type_name -> copan.agent.v1.Ecosystem
-	8,  // 21: copan.agent.v1.AgentService.Register:input_type -> copan.agent.v1.RegisterRequest
-	4,  // 22: copan.agent.v1.AgentService.Report:input_type -> copan.agent.v1.ReportRequest
-	9,  // 23: copan.agent.v1.AgentService.Register:output_type -> copan.agent.v1.RegisterResponse
-	6,  // 24: copan.agent.v1.AgentService.Report:output_type -> copan.agent.v1.ReportResponse
-	23, // [23:25] is the sub-list for method output_type
-	21, // [21:23] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	6,  // 0: copan.agent.v1.ReportRequest.envelopes:type_name -> copan.agent.v1.Envelope
+	26, // 1: copan.agent.v1.Envelope.collected_at:type_name -> google.protobuf.Timestamp
+	11, // 2: copan.agent.v1.Envelope.metrics:type_name -> copan.agent.v1.MetricsSample
+	13, // 3: copan.agent.v1.Envelope.host:type_name -> copan.agent.v1.Host
+	18, // 4: copan.agent.v1.Envelope.inventory:type_name -> copan.agent.v1.Inventory
+	22, // 5: copan.agent.v1.Envelope.app_health:type_name -> copan.agent.v1.AppHealthSample
+	26, // 6: copan.agent.v1.ReportResponse.server_time:type_name -> google.protobuf.Timestamp
+	8,  // 7: copan.agent.v1.ReportResponse.instructions:type_name -> copan.agent.v1.Instructions
+	12, // 8: copan.agent.v1.MetricsSample.metrics:type_name -> copan.agent.v1.Metric
+	14, // 9: copan.agent.v1.Host.os:type_name -> copan.agent.v1.OperatingSystem
+	26, // 10: copan.agent.v1.Host.boot_time:type_name -> google.protobuf.Timestamp
+	15, // 11: copan.agent.v1.Host.cpu:type_name -> copan.agent.v1.CPU
+	16, // 12: copan.agent.v1.Host.mounts:type_name -> copan.agent.v1.Mount
+	17, // 13: copan.agent.v1.Host.services:type_name -> copan.agent.v1.Service
+	19, // 14: copan.agent.v1.Inventory.sites:type_name -> copan.agent.v1.Site
+	0,  // 15: copan.agent.v1.Site.stack:type_name -> copan.agent.v1.Stack
+	25, // 16: copan.agent.v1.Site.runtime:type_name -> copan.agent.v1.Site.RuntimeEntry
+	20, // 17: copan.agent.v1.Site.backends:type_name -> copan.agent.v1.Backend
+	1,  // 18: copan.agent.v1.Site.source:type_name -> copan.agent.v1.Source
+	21, // 19: copan.agent.v1.Site.packages:type_name -> copan.agent.v1.Package
+	2,  // 20: copan.agent.v1.Backend.kind:type_name -> copan.agent.v1.BackendKind
+	3,  // 21: copan.agent.v1.Package.ecosystem:type_name -> copan.agent.v1.Ecosystem
+	23, // 22: copan.agent.v1.AppHealthSample.sites:type_name -> copan.agent.v1.AppHealth
+	4,  // 23: copan.agent.v1.AppHealth.status:type_name -> copan.agent.v1.HealthStatus
+	24, // 24: copan.agent.v1.AppHealth.checks:type_name -> copan.agent.v1.HealthCheck
+	26, // 25: copan.agent.v1.AppHealth.scheduler_last_run_at:type_name -> google.protobuf.Timestamp
+	4,  // 26: copan.agent.v1.HealthCheck.status:type_name -> copan.agent.v1.HealthStatus
+	9,  // 27: copan.agent.v1.AgentService.Register:input_type -> copan.agent.v1.RegisterRequest
+	5,  // 28: copan.agent.v1.AgentService.Report:input_type -> copan.agent.v1.ReportRequest
+	10, // 29: copan.agent.v1.AgentService.Register:output_type -> copan.agent.v1.RegisterResponse
+	7,  // 30: copan.agent.v1.AgentService.Report:output_type -> copan.agent.v1.ReportResponse
+	29, // [29:31] is the sub-list for method output_type
+	27, // [27:29] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_copan_agent_v1_agent_proto_init() }
@@ -1796,14 +2189,16 @@ func file_copan_agent_v1_agent_proto_init() {
 		(*Envelope_Metrics)(nil),
 		(*Envelope_Host)(nil),
 		(*Envelope_Inventory)(nil),
+		(*Envelope_AppHealth)(nil),
 	}
+	file_copan_agent_v1_agent_proto_msgTypes[18].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_copan_agent_v1_agent_proto_rawDesc), len(file_copan_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   18,
+			NumEnums:      5,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

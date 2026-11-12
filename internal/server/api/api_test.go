@@ -852,3 +852,83 @@ func TestDNSApproval(t *testing.T) {
 		t.Errorf("ignore addresses: %d %s", code, body)
 	}
 }
+
+func TestSiteAppHealth(t *testing.T) {
+	e := setup(t)
+	_, site := seedFleet(e)
+	c := e.client().login("viewer@example.com")
+	var det struct {
+		AppHealth *struct {
+			Status     string
+			Stale      bool
+			FailedJobs *int64 `json:"failed_jobs"`
+			QueueSize  *int64 `json:"queue_size"`
+			Checks     []struct{ Name, Status string }
+		} `json:"app_health"`
+	}
+	c.get(fmt.Sprintf("/sites/%d", site), &det)
+	if det.AppHealth != nil {
+		t.Fatalf("no health reported yet: app_health = %+v", det.AppHealth)
+	}
+	e.exec(`INSERT INTO app_health (site_id, url, status, checks, failed_jobs, checked_at, changed_at)
+		VALUES ($1, 'http://127.0.0.1/h', 'warn', '[{"name": "queue", "status": "warn"}]', 4, now() - interval '10 minutes', now())`, site)
+	c.get(fmt.Sprintf("/sites/%d", site), &det)
+	h := det.AppHealth
+	if h == nil || h.Status != "warn" || !h.Stale || h.FailedJobs == nil || *h.FailedJobs != 4 || h.QueueSize != nil || len(h.Checks) != 1 {
+		t.Errorf("app_health = %+v", h)
+	}
+}
+
+func TestOutdated(t *testing.T) {
+	e := setup(t)
+	server, shop := seedFleet(e) // shop: laravel/framework 8.83.27, direct
+	var crm int64
+	e.pool.QueryRow(context.Background(), `INSERT INTO sites (server_id, key, domains, path, stack, seen_at)
+		VALUES ($1, '/var/www/crm', '{crm.example.com}', '/var/www/crm', 'laravel', now()) RETURNING id`, server).Scan(&crm)
+	e.exec(`INSERT INTO packages (purl, ecosystem, name, version) VALUES
+		('pkg:composer/laravel/framework@v11.31.0', 'composer', 'laravel/framework', 'v11.31.0'),
+		('pkg:composer/phpunit/phpunit@10.5.0', 'composer', 'phpunit/phpunit', '10.5.0'),
+		('pkg:composer/guzzlehttp/guzzle@7.9.2', 'composer', 'guzzlehttp/guzzle', '7.9.2'),
+		('pkg:composer/psr/log@1.1.0', 'composer', 'psr/log', '1.1.0')`)
+	e.exec(`INSERT INTO site_packages (site_id, package_id, direct, dev)
+		SELECT $1::bigint, id, name <> 'psr/log', name = 'phpunit/phpunit' FROM packages WHERE version IN ('v11.31.0', '10.5.0', '7.9.2', '1.1.0')`, crm)
+	e.exec(`INSERT INTO package_latest (ecosystem, name, latest, by_major, checked_at) VALUES
+		('composer', 'laravel/framework', '12.3.0', '{"8": "8.83.29", "11": "11.46.1", "12": "12.3.0"}', now()),
+		('composer', 'phpunit/phpunit', '11.5.0', '{"10": "10.5.40", "11": "11.5.0"}', now()),
+		('composer', 'guzzlehttp/guzzle', '7.9.2', '{"7": "7.9.2"}', now()),
+		('composer', 'psr/log', '3.0.2', '{"3": "3.0.2"}', now())`)
+	c := e.client().login("viewer@example.com")
+
+	var list []outdatedPackage
+	c.get("/outdated", &list)
+	if len(list) != 1 {
+		t.Fatalf("outdated = %+v, want laravel/framework only (guzzle is current, phpunit is dev, psr/log transitive)", list)
+	}
+	fw := list[0]
+	if fw.Name != "laravel/framework" || fw.Latest != "12.3.0" || fw.Using != 2 || fw.Major != 2 || len(fw.Sites) != 2 ||
+		fw.Sites[0].SiteID != shop || fw.Sites[0].LatestSameMajor != "8.83.29" || fw.Sites[1].Version != "v11.31.0" || fw.Sites[1].Kind != "major" {
+		t.Errorf("laravel/framework = %+v", fw)
+	}
+	c.get("/outdated?dev=1", &list)
+	if len(list) != 2 || list[1].Name != "phpunit/phpunit" || !list[1].Sites[0].Dev {
+		t.Errorf("with dev = %+v", list)
+	}
+
+	var det struct {
+		Packages []struct {
+			Name, Version   string
+			Latest          string `json:"latest"`
+			LatestSameMajor string `json:"latest_same_major"`
+			Update          string `json:"update"`
+		}
+	}
+	c.get(fmt.Sprintf("/sites/%d", crm), &det)
+	got := map[string]string{}
+	for _, p := range det.Packages {
+		got[p.Name] = p.Update + "|" + p.Latest + "|" + p.LatestSameMajor
+	}
+	if got["laravel/framework"] != "major|12.3.0|11.46.1" || got["guzzlehttp/guzzle"] != "|7.9.2|7.9.2" ||
+		got["phpunit/phpunit"] != "major|11.5.0|10.5.40" || got["psr/log"] != "||" {
+		t.Errorf("site packages = %q (transitive psr/log gets no registry data)", got)
+	}
+}

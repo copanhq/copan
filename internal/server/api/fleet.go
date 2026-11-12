@@ -5,13 +5,17 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/outdated"
 	"github.com/copanhq/copan/internal/server/scope"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
@@ -555,10 +559,21 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 		Direct    bool   `json:"direct"`
 		Dev       bool   `json:"dev"`
 		Vulns     int    `json:"vulns"`
+		// From the registries; direct dependencies only.
+		*outdated.Update
+	}
+	latest, err := a.latestFor(ctx, pkgs)
+	if err != nil {
+		a.fail(w, r, err)
+		return
 	}
 	pv := make([]pkgView, len(pkgs))
 	for i, p := range pkgs {
-		pv[i] = pkgView{p.Ecosystem, p.Name, p.Version, p.Direct, p.Dev, vulnCount[p.Name+"@"+p.Version]}
+		pv[i] = pkgView{p.Ecosystem, p.Name, p.Version, p.Direct, p.Dev, vulnCount[p.Name+"@"+p.Version], nil}
+		if l, ok := latest[p.Ecosystem+"/"+p.Name]; ok && p.Direct {
+			u := outdated.Classify(p.Version, l.Latest, l.ByMajor)
+			pv[i].Update = &u
+		}
 	}
 	var rt map[string]string
 	json.Unmarshal(s.Runtime, &rt)
@@ -567,19 +582,32 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	// The app's own health, if a framework library reports it.
+	type appHealthView struct {
+		db.AppHealth
+		Stale bool `json:"stale"` // no answer for 5 minutes: the agent stopped polling
+	}
+	var health *appHealthView
+	if h, err := a.q.GetAppHealth(ctx, id); err == nil {
+		health = &appHealthView{AppHealth: h, Stale: a.Now().Sub(h.CheckedAt) > 5*time.Minute}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		a.fail(w, r, err)
+		return
+	}
 	var eol []vulns.Status
 	for _, c := range vulns.SiteComponents(s.Stack, rt, s.FrameworkVersion) {
 		eol = append(eol, cat.Status(c, a.Now()))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"site":     row,
-		"gone_at":  s.GoneAt,
-		"detail":   json.RawMessage(s.Detail),
-		"checks":   cs,
-		"dns":      dnsv,
-		"packages": pv,
-		"vulns":    nonNilSlice(vs),
-		"eol":      eolViews(eol),
+		"site":       row,
+		"gone_at":    s.GoneAt,
+		"detail":     json.RawMessage(s.Detail),
+		"checks":     cs,
+		"dns":        dnsv,
+		"packages":   pv,
+		"vulns":      nonNilSlice(vs),
+		"eol":        eolViews(eol),
+		"app_health": health,
 	})
 }
 

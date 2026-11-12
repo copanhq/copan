@@ -47,6 +47,34 @@ type AlertDelivery struct {
 	SentAt    *time.Time `json:"sent_at"`
 }
 
+type AppHealth struct {
+	SiteID             int64           `json:"site_id"`
+	Url                string          `json:"url"`
+	Status             string          `json:"status"`
+	Streak             int32           `json:"streak"`
+	HttpStatus         pgtype.Int4     `json:"http_status"`
+	LatencyMs          pgtype.Int4     `json:"latency_ms"`
+	Error              string          `json:"error"`
+	Checks             json.RawMessage `json:"checks"`
+	FailedJobs         pgtype.Int8     `json:"failed_jobs"`
+	QueueSize          pgtype.Int8     `json:"queue_size"`
+	SchedulerLastRunAt *time.Time      `json:"scheduler_last_run_at"`
+	PendingMigrations  pgtype.Int8     `json:"pending_migrations"`
+	Debug              bool            `json:"debug"`
+	Environment        string          `json:"environment"`
+	CheckedAt          time.Time       `json:"checked_at"`
+	ChangedAt          time.Time       `json:"changed_at"`
+}
+
+type AppHealthRun struct {
+	Time       time.Time   `json:"time"`
+	SiteID     int64       `json:"site_id"`
+	Status     string      `json:"status"`
+	LatencyMs  pgtype.Int4 `json:"latency_ms"`
+	FailedJobs pgtype.Int8 `json:"failed_jobs"`
+	QueueSize  pgtype.Int8 `json:"queue_size"`
+}
+
 type Check struct {
 	ID        int64           `json:"id"`
 	Target    string          `json:"target"`
@@ -131,6 +159,15 @@ type Package struct {
 	Name           string     `json:"name"`
 	Version        string     `json:"version"`
 	VulnsCheckedAt *time.Time `json:"vulns_checked_at"`
+}
+
+type PackageLatest struct {
+	Ecosystem string          `json:"ecosystem"`
+	Name      string          `json:"name"`
+	Latest    string          `json:"latest"`
+	ByMajor   json.RawMessage `json:"by_major"`
+	Error     string          `json:"error"`
+	CheckedAt time.Time       `json:"checked_at"`
 }
 
 type PackageVuln struct {

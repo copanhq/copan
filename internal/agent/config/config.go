@@ -60,11 +60,13 @@ type Services struct {
 // domain, or added as a new site when discovery found nothing (e.g. Next.js
 // behind proxy_pass). Empty fields mean "keep what discovery found".
 type Site struct {
-	Domain    string            `yaml:"domain"`
-	Path      string            `yaml:"path"`
-	Stack     Stack             `yaml:"stack"`
-	HealthURL string            `yaml:"health_url"`
-	Runtime   map[string]string `yaml:"runtime"` // e.g. {node: "20.11"}
+	Domain    string `yaml:"domain"`
+	Path      string `yaml:"path"`
+	Stack     Stack  `yaml:"stack"`
+	HealthURL string `yaml:"health_url"`
+	// Sent as "Authorization: Bearer …" to health_url (docs/app-health.md).
+	HealthToken string            `yaml:"health_token"`
+	Runtime     map[string]string `yaml:"runtime"` // e.g. {node: "20.11"}
 }
 
 // Load reads and validates the config file. A missing file yields an error
@@ -159,6 +161,9 @@ func (c *Config) Validate() error {
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 				errs = append(errs, fmt.Errorf("%s: health_url must be an absolute http(s) URL, got %q", prefix, s.HealthURL))
 			}
+		}
+		if s.HealthToken != "" && s.HealthURL == "" {
+			errs = append(errs, fmt.Errorf("%s: health_token without health_url", prefix))
 		}
 	}
 	for _, list := range []struct {

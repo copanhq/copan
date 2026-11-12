@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Boxes,
+  CircleArrowUp,
   ChevronDown,
   Gauge,
   Globe,
@@ -35,6 +36,7 @@ const nav = [
   { to: "/vulns", label: "Vulnerabilities", icon: ShieldAlert },
   { to: "/eol", label: "End of life", icon: Hourglass },
   { to: "/packages", label: "Packages", icon: Package },
+  { to: "/outdated", label: "Outdated", icon: CircleArrowUp },
 ];
 
 export function Layout() {

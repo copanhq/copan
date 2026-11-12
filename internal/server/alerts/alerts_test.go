@@ -347,3 +347,110 @@ func TestSealChannels(t *testing.T) {
 		t.Errorf("wrong key: err = %v, want one naming key %s", err, box.ID())
 	}
 }
+
+func TestAppHealthRules(t *testing.T) {
+	pool := dbtest.New(t)
+	exec(t, pool, `CREATE FUNCTION digest_stub(text) RETURNS bytea LANGUAGE sql AS $$ SELECT convert_to($1, 'UTF8') $$`) // for server()
+	ctx := context.Background()
+	q := db.New(pool)
+	srv := server(t, pool, "web-01", now)
+	site := func(domain string, gone bool) int64 {
+		var id int64
+		var goneAt *time.Time
+		if gone {
+			goneAt = &now
+		}
+		if err := pool.QueryRow(ctx, `INSERT INTO sites (server_id, key, domains, path, stack, seen_at, gone_at)
+			VALUES ($1, $2, $3, '', 'laravel', now(), $4) RETURNING id`, srv, "nopath:"+domain, []string{domain}, goneAt).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	health := func(site int64, status string, streak int, checkedAgo time.Duration, scheduler *time.Time, checks string) {
+		exec(t, pool, `INSERT INTO app_health (site_id, url, status, streak, error, checks, scheduler_last_run_at, checked_at, changed_at)
+			VALUES ($1, 'http://127.0.0.1/h', $2, $3, CASE WHEN $2 = 'unreachable' THEN 'connection refused' ELSE '' END, $4, $5, $6, $6)`,
+			site, status, streak, checks, scheduler, now.Add(-checkedAgo))
+	}
+	dbDown := `[{"name": "database", "status": "fail", "message": "connection refused"}, {"name": "cache", "status": "ok"}]`
+	slowQueue := `[{"name": "queue", "status": "warn", "message": "12 jobs waiting"}]`
+
+	once := site("once.example.com", false)
+	down := site("down.example.com", false)
+	away := site("away.example.com", false)
+	slow := site("slow.example.com", false)
+	stale := site("stale.example.com", false)
+	health(once, "fail", 1, time.Minute, nil, dbDown) // one bad answer: not yet
+	health(down, "fail", 3, time.Minute, nil, dbDown)
+	health(away, "unreachable", 2, time.Minute, nil, `[]`)
+	health(slow, "warn", 2, time.Minute, nil, slowQueue)
+	health(stale, "fail", 9, time.Hour, nil, dbDown) // the agent stopped polling: agent_silent's business
+
+	got := func(r Rule) map[string]Finding {
+		t.Helper()
+		fs, err := r.Evaluate(ctx, q, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]Finding{}
+		for _, f := range fs {
+			m[f.Subject] = f
+		}
+		return m
+	}
+	sub := func(id int64) string { return "site:" + strconv.FormatInt(id, 10) }
+	fs := got(AppUnhealthy{MinStreak: 2, Fresh: 5 * time.Minute})
+	if len(fs) != 3 {
+		t.Errorf("app health findings = %v, want down, away, slow", fs)
+	}
+	if f := fs[sub(down)]; f.Severity != notify.SeverityCritical || f.Title != "App unhealthy: down.example.com" ||
+		!strings.HasPrefix(f.Detail, "database: connection refused\n(3 answers in a row") || strings.Contains(f.Detail, "cache") || f.ServerID != srv {
+		t.Errorf("down = %+v", f)
+	}
+	if f := fs[sub(away)]; f.Severity != notify.SeverityCritical || f.Title != "App health unreachable: away.example.com" || !strings.HasPrefix(f.Detail, "connection refused") {
+		t.Errorf("away = %+v", f)
+	}
+	if f := fs[sub(slow)]; f.Severity != notify.SeverityWarning || f.Title != "App degraded: slow.example.com" || !strings.HasPrefix(f.Detail, "queue: 12 jobs waiting") {
+		t.Errorf("slow = %+v", f)
+	}
+
+	// Scheduler: late on one site; on time on another; none reported on a third.
+	late, onTime := site("late.example.com", false), site("ontime.example.com", false)
+	ran := func(ago time.Duration) *time.Time { t := now.Add(-ago); return &t }
+	health(late, "ok", 5, time.Minute, ran(2*time.Hour), `[]`)
+	health(onTime, "ok", 5, time.Minute, ran(3*time.Minute), `[]`)
+	fs = got(SchedulerLate{After: 5 * time.Minute, Fresh: 5 * time.Minute})
+	if f, ok := fs[sub(late)]; len(fs) != 1 || !ok || f.Severity != notify.SeverityCritical || !strings.HasPrefix(f.Detail, "last run 1h 59m before") {
+		t.Errorf("scheduler findings = %+v", fs)
+	}
+
+	// Failed jobs: growing on one site; level on another; growing but the
+	// agent stopped polling 20 minutes ago; growing on a removed site.
+	run := func(site int64, ago time.Duration, jobs int64) {
+		exec(t, pool, `INSERT INTO app_health_runs (time, site_id, status, failed_jobs) VALUES ($1, $2, 'ok', $3)`, now.Add(-ago), site, jobs)
+	}
+	growing, level, quiet, removed := site("growing.example.com", false), site("level.example.com", false), site("quiet.example.com", false), site("removed.example.com", true)
+	for _, s := range []int64{growing, level, quiet, removed} {
+		run(s, 2*time.Hour, 0) // before the window
+	}
+	run(growing, 50*time.Minute, 3)
+	run(growing, time.Minute, 17)
+	run(level, 50*time.Minute, 8)
+	run(level, time.Minute, 8)
+	run(quiet, 50*time.Minute, 1)
+	run(quiet, 20*time.Minute, 9)
+	run(removed, 50*time.Minute, 1)
+	run(removed, time.Minute, 9)
+	fs = got(FailedJobsGrowing{Window: time.Hour, Fresh: 5 * time.Minute})
+	if f, ok := fs[sub(growing)]; len(fs) != 1 || !ok || f.Severity != notify.SeverityWarning || !strings.HasPrefix(f.Detail, "3 → 17 failed jobs since") {
+		t.Errorf("failed jobs findings = %+v", fs)
+	}
+
+	// All three are in the default rules.
+	names := map[string]bool{}
+	for _, r := range Defaults() {
+		names[r.Name()] = true
+	}
+	if !names["app_health"] || !names["failed_jobs"] || !names["scheduler"] {
+		t.Errorf("default rules = %v", names)
+	}
+}

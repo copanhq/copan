@@ -109,7 +109,7 @@ func (s *Service) Report(ctx context.Context, req *agentv1.ReportRequest) (*agen
 	}
 
 	accepted := make([]string, 0, len(req.GetEnvelopes()))
-	var stats struct{ metrics, hosts, inventories, dup, unknown int }
+	var stats struct{ metrics, hosts, inventories, health, dup, unknown int }
 	err := db.InTx(ctx, s.pool, func(q *db.Queries, _ pgx.Tx) error {
 		var rows []db.InsertMetricsParams
 		for _, e := range req.GetEnvelopes() {
@@ -140,6 +140,12 @@ func (s *Service) Report(ctx context.Context, req *agentv1.ReportRequest) (*agen
 					return fmt.Errorf("inventory: %w", err)
 				}
 				stats.inventories++
+			case *agentv1.Envelope_AppHealth:
+				n, err := storeAppHealth(ctx, q, srv.ID, at, p.AppHealth)
+				if err != nil {
+					return fmt.Errorf("app health: %w", err)
+				}
+				stats.health += n
 			default:
 				// A payload type from a newer agent: acknowledge it so it
 				// doesn't block the agent's queue; the server can't use it yet.
@@ -163,7 +169,7 @@ func (s *Service) Report(ctx context.Context, req *agentv1.ReportRequest) (*agen
 		s.log.Warn("unknown payload types acknowledged; is the agent newer than the server?", "server_id", srv.ID, "count", stats.unknown)
 	}
 	s.log.Debug("report", "server_id", srv.ID, "envelopes", len(accepted), "metrics", stats.metrics,
-		"hosts", stats.hosts, "inventories", stats.inventories, "duplicates", stats.dup)
+		"hosts", stats.hosts, "inventories", stats.inventories, "app_health", stats.health, "duplicates", stats.dup)
 	return &agentv1.ReportResponse{AcceptedIds: accepted, ServerTime: timestamppb.New(now)}, nil
 }
 

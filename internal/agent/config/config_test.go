@@ -96,6 +96,7 @@ func TestParseErrors(t *testing.T) {
 		"relative path":    {"sites:\n  - domain: a.tm\n    path: www/a\n", "path must be absolute"},
 		"bad stack":        {"sites:\n  - domain: a.tm\n    stack: rails\n", "stack must be one of"},
 		"bad health url":   {"sites:\n  - domain: a.tm\n    health_url: /api/_health\n", "health_url must be"},
+		"token, no url":    {"sites:\n  - domain: a.tm\n    health_token: x\n", "health_token without health_url"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

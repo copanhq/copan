@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
+	"github.com/copanhq/copan/internal/agent/apphealth"
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
@@ -166,4 +167,33 @@ func u32(n int) uint32 {
 		return math.MaxUint32
 	}
 	return uint32(n)
+}
+
+var healthStatus = map[string]agentv1.HealthStatus{
+	apphealth.OK:          agentv1.HealthStatus_HEALTH_STATUS_OK,
+	apphealth.Warn:        agentv1.HealthStatus_HEALTH_STATUS_WARN,
+	apphealth.Fail:        agentv1.HealthStatus_HEALTH_STATUS_FAIL,
+	apphealth.Unreachable: agentv1.HealthStatus_HEALTH_STATUS_UNREACHABLE,
+}
+
+func AppHealth(s apphealth.Sample) *agentv1.AppHealthSample {
+	out := &agentv1.AppHealthSample{Sites: make([]*agentv1.AppHealth, len(s.Sites))}
+	for i, r := range s.Sites {
+		h := &agentv1.AppHealth{
+			Path: r.Path, Domain: r.Domain, Url: r.URL, Status: healthStatus[r.Status],
+			HttpStatus: u32(r.HTTPStatus), LatencyMs: u32(int(r.Latency / time.Millisecond)), Error: r.Error,
+			FailedJobs: r.FailedJobs, QueueSize: r.QueueSize, PendingMigrations: r.PendingMigrations,
+			Debug: r.Debug, Environment: r.Environment,
+		}
+		if r.SchedulerLastRunAt != nil {
+			h.SchedulerLastRunAt = timestamppb.New(*r.SchedulerLastRunAt)
+		}
+		for _, c := range r.Checks {
+			h.Checks = append(h.Checks, &agentv1.HealthCheck{
+				Name: c.Name, Status: healthStatus[c.Status], Message: c.Message, DurationMs: u32(int(c.Duration / time.Millisecond)),
+			})
+		}
+		out.Sites[i] = h
+	}
+	return out
 }

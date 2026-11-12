@@ -194,6 +194,7 @@ export interface VulnHistory {
   since: string;
   exposures: Exposure[];
 }
+export type UpdateKind = "" | "patch" | "minor" | "major";
 export interface SitePackage {
   ecosystem: string;
   name: string;
@@ -201,6 +202,31 @@ export interface SitePackage {
   direct: boolean;
   dev: boolean;
   vulns: number;
+  /** From the registries, for direct dependencies looked up. */
+  latest?: string;
+  latest_same_major?: string;
+  update?: UpdateKind;
+}
+export interface OutdatedSite {
+  site_id: number;
+  site: string;
+  server_name: string;
+  version: string;
+  dev: boolean;
+  latest: string;
+  latest_same_major: string;
+  update: UpdateKind;
+}
+/** A direct dependency with sites behind the registry. */
+export interface OutdatedPackage {
+  ecosystem: string;
+  name: string;
+  latest: string;
+  using: number;
+  major: number;
+  minor: number;
+  patch: number;
+  sites: OutdatedSite[];
 }
 /** One package in a deploy: from is empty when added, to when removed. */
 export interface PackageChange {
@@ -224,6 +250,32 @@ export interface DeployPage {
   deploys: Deploy[];
   next_before: number | null;
 }
+export interface AppHealthCheck {
+  name: string;
+  status: "ok" | "warn" | "fail";
+  message?: string;
+  duration_ms?: number;
+}
+/** The latest answer of the site's health endpoint (docs/app-health.md). */
+export interface AppHealth {
+  url: string;
+  status: "ok" | "warn" | "fail" | "unreachable";
+  streak: number;
+  http_status: number | null;
+  latency_ms: number | null;
+  error: string;
+  checks: AppHealthCheck[];
+  failed_jobs: number | null;
+  queue_size: number | null;
+  scheduler_last_run_at: string | null;
+  pending_migrations: number | null;
+  debug: boolean;
+  environment: string;
+  checked_at: string;
+  changed_at: string;
+  /** No answer for 5 minutes: the agent stopped polling. */
+  stale: boolean;
+}
 export interface SiteDetail {
   site: SiteRow;
   gone_at: string | null;
@@ -240,6 +292,7 @@ export interface SiteDetail {
   packages: SitePackage[];
   vulns: SiteVuln[];
   eol: EOLComponent[];
+  app_health: AppHealth | null;
 }
 
 export interface CheckRuns {

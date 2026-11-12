@@ -73,6 +73,7 @@ func (a *API) Handler() http.Handler {
 		r.Get("/eol", a.eol)
 		r.Get("/packages", a.packages)
 		r.Get("/mutes", a.mutes)
+		r.Get("/outdated", a.outdatedPackages)
 
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin, requireAllSites)

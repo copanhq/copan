@@ -14,6 +14,7 @@ import { AlertsPage } from "@/pages/alerts";
 import { EOLPage } from "@/pages/eol";
 import { LoginPage } from "@/pages/login";
 import { NotFound } from "@/pages/not-found";
+import { OutdatedPage } from "@/pages/outdated";
 import { OverviewPage } from "@/pages/overview";
 import { PackagesPage } from "@/pages/packages";
 import { ServerPage, ServersPage } from "@/pages/servers";
@@ -47,6 +48,7 @@ const router = createBrowserRouter([
       { path: "vulns", element: <VulnsPage /> },
       { path: "eol", element: <EOLPage /> },
       { path: "packages", element: <PackagesPage /> },
+      { path: "outdated", element: <OutdatedPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFound /> },
     ],

@@ -223,3 +223,30 @@ func TestNotifyCoalesces(t *testing.T) {
 	default:
 	}
 }
+
+// Every payload the agent sends goes through the queue: a new Envelope
+// payload needs a kind here, or Put rejects it at runtime.
+func TestEveryPayloadKind(t *testing.T) {
+	payloads := (&agentv1.Envelope{}).ProtoReflect().Descriptor().Oneofs().ByName("payload").Fields()
+	if payloads.Len() != 4 {
+		t.Errorf("Envelope has %d payload types: give each a queue kind, then update this count", payloads.Len())
+	}
+	dir := t.TempDir()
+	q := open(t, dir, Options{})
+	health := &agentv1.Envelope{Id: id(t0), CollectedAt: timestamppb.New(t0), Payload: &agentv1.Envelope_AppHealth{
+		AppHealth: &agentv1.AppHealthSample{Sites: []*agentv1.AppHealth{{Domain: "shop.example.com", Status: agentv1.HealthStatus_HEALTH_STATUS_OK}}},
+	}}
+	want := mustPut(t, q, metricsEnv(t0.Add(time.Second), 0), hostEnv(t0.Add(2*time.Second)), invEnv(t0.Add(3*time.Second)), health)
+	got, _ := open(t, dir, Options{}).Peek(10, 1<<20) // through the disk
+	gotIDs := ids(got)
+	slices.Sort(gotIDs)
+	slices.Sort(want)
+	if !slices.Equal(gotIDs, want) {
+		t.Fatalf("after reopen = %v, want %v", gotIDs, want)
+	}
+	for _, e := range got {
+		if e.GetId() == health.GetId() && e.GetAppHealth().GetSites()[0].GetDomain() != "shop.example.com" {
+			t.Errorf("app health read back as %v", e)
+		}
+	}
+}

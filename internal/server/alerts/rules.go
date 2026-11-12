@@ -49,6 +49,9 @@ func Defaults() []Rule {
 		EOLSoftware{},
 		DNSBroken{},
 		DNSChanged{},
+		AppUnhealthy{MinStreak: 2, Fresh: 5 * time.Minute},
+		FailedJobsGrowing{Window: time.Hour, Fresh: 5 * time.Minute},
+		SchedulerLate{After: 5 * time.Minute, Fresh: 5 * time.Minute},
 	}
 }
 

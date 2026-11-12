@@ -20,6 +20,7 @@ import (
 	"time"
 
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
+	"github.com/copanhq/copan/internal/agent/apphealth"
 	"github.com/copanhq/copan/internal/agent/collect"
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
@@ -315,12 +316,16 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		"hostname", id.Hostname, "machine_id", id.MachineID,
 		"queue", cfg.QueueDir, "queued", st.Len, "queued_bytes", st.Bytes)
 
+	collectors := []collect.Collector{
+		metrics.New(),
+		hostCol,
+		&run.Inventory{FS: fsys, Overrides: cfg.Sites}, // re-scans within 5 min of a deploy
+	}
+	if p := apphealth.New(cfg.Sites, version); p != nil { // sites with a health_url
+		collectors = append(collectors, p)
+	}
 	a := &run.Agent{
-		Collectors: []collect.Collector{
-			metrics.New(),
-			hostCol,
-			&run.Inventory{FS: fsys, Overrides: cfg.Sites}, // re-scans within 5 min of a deploy
-		},
+		Collectors:   collectors,
 		Queue:        q,
 		Sender:       snd,
 		Instructions: instr,

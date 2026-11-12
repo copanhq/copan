@@ -6,14 +6,17 @@ import { ExternalLink, Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { TimeChart } from "@/components/charts";
+import { AppHealthCard } from "@/components/apphealth";
 import { DeploysCard } from "@/components/deploys";
 import { DNSCard } from "@/components/dns";
+import { UpdateBadge, Upgrade } from "@/components/update";
 import { VulnHistoryCard } from "@/components/vulnhistory";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { CheckBadge, EOLBadge, SeverityBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { ago, date, dateTime, runtimeLabel, stackLabel } from "@/lib/format";
@@ -133,12 +136,17 @@ export function SitePage() {
   const { id } = useParams();
   const q = useQuery({ queryKey: ["site", id], queryFn: () => api.get<SiteDetail>(`/sites/${id}`), refetchInterval: 60_000 });
   const [pkgFilter, setPkgFilter] = useState("");
+  const [outdatedOnly, setOutdatedOnly] = useState(false);
   if (q.isPending) return <Loading rows={8} />;
   if (q.isError) return <ErrorBox error={q.error} />;
-  const { site: s, checks, dns, packages, vulns, eol, detail, gone_at } = q.data;
+  const { site: s, checks, dns, packages, vulns, eol, detail, gone_at, app_health } = q.data;
   const uptime = checks.find((c) => c.type === "uptime");
   const f = pkgFilter.trim().toLowerCase();
-  const shownPkgs = packages.filter((p) => !f || p.name.toLowerCase().includes(f)).sort((a, b) => b.vulns - a.vulns || Number(b.direct) - Number(a.direct) || a.name.localeCompare(b.name));
+  const updateRank = { major: 3, minor: 2, patch: 1, "": 0 };
+  const outdatedCount = packages.filter((p) => p.update).length;
+  const shownPkgs = packages
+    .filter((p) => (!f || p.name.toLowerCase().includes(f)) && (!outdatedOnly || p.update))
+    .sort((a, b) => b.vulns - a.vulns || updateRank[b.update ?? ""] - updateRank[a.update ?? ""] || Number(b.direct) - Number(a.direct) || a.name.localeCompare(b.name));
 
   return (
     <>
@@ -212,6 +220,8 @@ export function SitePage() {
         </Card>
       </div>
 
+      <AppHealthCard health={app_health} healthUrl={detail.healthUrl} />
+
       {uptime && <UptimeChart check={uptime} />}
 
       <DNSCard views={dns} siteId={id!} />
@@ -278,7 +288,13 @@ export function SitePage() {
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Packages ({packages.length})</CardTitle>
-            <div className="col-start-2 row-span-2 row-start-1 self-start justify-self-end">
+            <div className="col-start-2 row-span-2 row-start-1 flex items-center gap-3 self-start justify-self-end">
+              {outdatedCount > 0 && (
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Switch checked={outdatedOnly} onCheckedChange={setOutdatedOnly} aria-label="Outdated only" />
+                  {outdatedCount} outdated
+                </label>
+              )}
               <Input placeholder="Filter packages…" value={pkgFilter} onChange={(e) => setPkgFilter(e.target.value)} className="h-7 w-48" aria-label="Filter packages" />
             </div>
           </CardHeader>
@@ -292,7 +308,7 @@ export function SitePage() {
                     <TableRow>
                       <TableHead>Package</TableHead>
                       <TableHead>Version</TableHead>
-                      <TableHead>Ecosystem</TableHead>
+                      <TableHead>Latest</TableHead>
                       <TableHead>Dependency</TableHead>
                       <TableHead className="text-right">Vulns</TableHead>
                     </TableRow>
@@ -300,9 +316,20 @@ export function SitePage() {
                   <TableBody>
                     {shownPkgs.map((p) => (
                       <TableRow key={p.ecosystem + p.name + p.version}>
-                        <TableCell className="font-medium">{p.name}</TableCell>
+                        <TableCell>
+                          <span className="font-medium">{p.name}</span> <span className="text-xs text-muted-foreground">{p.ecosystem}</span>
+                        </TableCell>
                         <TableCell className="tabular-nums">{p.version}</TableCell>
-                        <TableCell className="text-muted-foreground">{p.ecosystem}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {p.latest ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Upgrade version={p.version} sameMajor={p.latest_same_major} latest={p.latest} compact />
+                              <UpdateBadge kind={p.update} />
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
                         <TableCell className="text-muted-foreground">
                           {p.direct ? "direct" : "transitive"}
                           {p.dev && ", dev"}
