@@ -12,6 +12,7 @@ import (
 
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/notify"
+	"github.com/copanhq/copan/internal/server/scope"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -34,6 +35,7 @@ type pkgVulns struct {
 
 func (VulnDirect) Evaluate(ctx context.Context, q *db.Queries, _ time.Time) ([]Finding, error) {
 	groups, err := vulns.FleetVulns(ctx, q, vulns.FleetFilter{
+		Scope:      scope.All(),
 		Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh},
 		DirectOnly: true,
 	})
@@ -123,7 +125,7 @@ type EOLSoftware struct{}
 func (EOLSoftware) Name() string { return "eol" }
 
 func (EOLSoftware) Evaluate(ctx context.Context, q *db.Queries, now time.Time) ([]Finding, error) {
-	fleet, err := vulns.FleetEOL(ctx, q, now)
+	fleet, err := vulns.FleetEOL(ctx, q, scope.All(), now)
 	if err != nil {
 		return nil, err
 	}

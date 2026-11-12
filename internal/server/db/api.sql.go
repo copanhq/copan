@@ -14,11 +14,27 @@ import (
 )
 
 const alertsForServer = `-- name: AlertsForServer :many
-SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts WHERE server_id = $1 AND state = 'open' ORDER BY opened_at DESC
+SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts
+WHERE server_id = $1 AND state = 'open' AND alert_in_scope(subject, $2::boolean, $3::bigint[], $4::bigint[], $5::bigint[])
+ORDER BY opened_at DESC
 `
 
-func (q *Queries) AlertsForServer(ctx context.Context, serverID pgtype.Int8) ([]Alert, error) {
-	rows, err := q.db.Query(ctx, alertsForServer, serverID)
+type AlertsForServerParams struct {
+	ServerID  pgtype.Int8 `json:"server_id"`
+	AllSites  bool        `json:"all_sites"`
+	ServerIds []int64     `json:"server_ids"`
+	CheckIds  []int64     `json:"check_ids"`
+	SiteIds   []int64     `json:"site_ids"`
+}
+
+func (q *Queries) AlertsForServer(ctx context.Context, arg AlertsForServerParams) ([]Alert, error) {
+	rows, err := q.db.Query(ctx, alertsForServer,
+		arg.ServerID,
+		arg.AllSites,
+		arg.ServerIds,
+		arg.CheckIds,
+		arg.SiteIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -51,18 +67,29 @@ func (q *Queries) AlertsForServer(ctx context.Context, serverID pgtype.Int8) ([]
 
 const alertsPage = `-- name: AlertsPage :many
 SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts
-WHERE ($1::text = '' OR state = $1::text)
+WHERE ($1::text = '' OR state = $1::text) AND alert_in_scope(subject, $2::boolean, $3::bigint[], $4::bigint[], $5::bigint[])
 ORDER BY opened_at DESC
-LIMIT $2
+LIMIT $6
 `
 
 type AlertsPageParams struct {
-	State string `json:"state"`
-	Lim   int32  `json:"lim"`
+	State     string  `json:"state"`
+	AllSites  bool    `json:"all_sites"`
+	ServerIds []int64 `json:"server_ids"`
+	CheckIds  []int64 `json:"check_ids"`
+	SiteIds   []int64 `json:"site_ids"`
+	Lim       int32   `json:"lim"`
 }
 
 func (q *Queries) AlertsPage(ctx context.Context, arg AlertsPageParams) ([]Alert, error) {
-	rows, err := q.db.Query(ctx, alertsPage, arg.State, arg.Lim)
+	rows, err := q.db.Query(ctx, alertsPage,
+		arg.State,
+		arg.AllSites,
+		arg.ServerIds,
+		arg.CheckIds,
+		arg.SiteIds,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -408,9 +435,14 @@ func (q *Queries) LatestMetrics(ctx context.Context, serverID int64) ([]LatestMe
 const liveSites = `-- name: LiveSites :many
 SELECT s.id, s.server_id, s.key, s.domains, s.patterns, s.path, s.stack, s.runtime, s.framework_version, s.lock_hash, s.detail, s.seen_at, s.gone_at, srv.name AS server_name
 FROM sites s JOIN servers srv ON srv.id = s.server_id
-WHERE s.gone_at IS NULL
+WHERE s.gone_at IS NULL AND ($1::boolean OR s.id = ANY ($2::bigint[]))
 ORDER BY s.domains[1], s.id
 `
+
+type LiveSitesParams struct {
+	AllSites bool    `json:"all_sites"`
+	SiteIds  []int64 `json:"site_ids"`
+}
 
 type LiveSitesRow struct {
 	ID               int64           `json:"id"`
@@ -429,8 +461,8 @@ type LiveSitesRow struct {
 	ServerName       string          `json:"server_name"`
 }
 
-func (q *Queries) LiveSites(ctx context.Context) ([]LiveSitesRow, error) {
-	rows, err := q.db.Query(ctx, liveSites)
+func (q *Queries) LiveSites(ctx context.Context, arg LiveSitesParams) ([]LiveSitesRow, error) {
+	rows, err := q.db.Query(ctx, liveSites, arg.AllSites, arg.SiteIds)
 	if err != nil {
 		return nil, err
 	}
@@ -513,16 +545,30 @@ func (q *Queries) MetricSeries(ctx context.Context, arg MetricSeriesParams) ([]M
 }
 
 const openAlertCounts = `-- name: OpenAlertCounts :many
-SELECT severity, count(*)::int AS n FROM alerts WHERE state = 'open' GROUP BY severity
+SELECT severity, count(*)::int AS n FROM alerts
+WHERE state = 'open' AND alert_in_scope(subject, $1::boolean, $2::bigint[], $3::bigint[], $4::bigint[])
+GROUP BY severity
 `
+
+type OpenAlertCountsParams struct {
+	AllSites  bool    `json:"all_sites"`
+	ServerIds []int64 `json:"server_ids"`
+	CheckIds  []int64 `json:"check_ids"`
+	SiteIds   []int64 `json:"site_ids"`
+}
 
 type OpenAlertCountsRow struct {
 	Severity string `json:"severity"`
 	N        int32  `json:"n"`
 }
 
-func (q *Queries) OpenAlertCounts(ctx context.Context) ([]OpenAlertCountsRow, error) {
-	rows, err := q.db.Query(ctx, openAlertCounts)
+func (q *Queries) OpenAlertCounts(ctx context.Context, arg OpenAlertCountsParams) ([]OpenAlertCountsRow, error) {
+	rows, err := q.db.Query(ctx, openAlertCounts,
+		arg.AllSites,
+		arg.ServerIds,
+		arg.CheckIds,
+		arg.SiteIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -541,21 +587,59 @@ func (q *Queries) OpenAlertCounts(ctx context.Context) ([]OpenAlertCountsRow, er
 	return items, nil
 }
 
+const scopedSites = `-- name: ScopedSites :many
+SELECT id, server_id, domains FROM sites WHERE id = ANY ($1::bigint[])
+`
+
+type ScopedSitesRow struct {
+	ID       int64    `json:"id"`
+	ServerID int64    `json:"server_id"`
+	Domains  []string `json:"domains"`
+}
+
+// The sites of a limited scope, live or gone, with what their visibility
+// extends to: their servers, and their domains for the checks.
+func (q *Queries) ScopedSites(ctx context.Context, siteIds []int64) ([]ScopedSitesRow, error) {
+	rows, err := q.db.Query(ctx, scopedSites, siteIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ScopedSitesRow{}
+	for rows.Next() {
+		var i ScopedSitesRow
+		if err := rows.Scan(&i.ID, &i.ServerID, &i.Domains); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchPackageNames = `-- name: SearchPackageNames :many
 SELECT DISTINCT p.ecosystem, p.name FROM packages p
 JOIN site_packages sp ON sp.package_id = p.id
 JOIN sites s ON s.id = sp.site_id AND s.gone_at IS NULL
-WHERE p.name ILIKE '%' || $1::text || '%'
+WHERE p.name ILIKE '%' || $1::text || '%' AND ($2::boolean OR s.id = ANY ($3::bigint[]))
 ORDER BY p.name LIMIT 20
 `
+
+type SearchPackageNamesParams struct {
+	Q        string  `json:"q"`
+	AllSites bool    `json:"all_sites"`
+	SiteIds  []int64 `json:"site_ids"`
+}
 
 type SearchPackageNamesRow struct {
 	Ecosystem string `json:"ecosystem"`
 	Name      string `json:"name"`
 }
 
-func (q *Queries) SearchPackageNames(ctx context.Context, q_ string) ([]SearchPackageNamesRow, error) {
-	rows, err := q.db.Query(ctx, searchPackageNames, q_)
+func (q *Queries) SearchPackageNames(ctx context.Context, arg SearchPackageNamesParams) ([]SearchPackageNamesRow, error) {
+	rows, err := q.db.Query(ctx, searchPackageNames, arg.Q, arg.AllSites, arg.SiteIds)
 	if err != nil {
 		return nil, err
 	}
@@ -579,12 +663,23 @@ const serversOverview = `-- name: ServersOverview :many
 SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
        (s.token_hash IS NOT NULL)::boolean AS enrolled,
        coalesce(s.host->'os'->>'prettyName', '')::text AS os,
-       (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL)::int AS sites,
-       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical')::int AS critical,
-       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'warning')::int AS warning
+       (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL
+          AND ($1::boolean OR x.id = ANY ($2::bigint[])))::int AS sites,
+       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical'
+          AND alert_in_scope(a.subject, $1::boolean, $3::bigint[], $4::bigint[], $2::bigint[]))::int AS critical,
+       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'warning'
+          AND alert_in_scope(a.subject, $1::boolean, $3::bigint[], $4::bigint[], $2::bigint[]))::int AS warning
 FROM servers s
+WHERE $1::boolean OR s.id = ANY ($3::bigint[])
 ORDER BY s.name, s.id
 `
+
+type ServersOverviewParams struct {
+	AllSites  bool    `json:"all_sites"`
+	SiteIds   []int64 `json:"site_ids"`
+	ServerIds []int64 `json:"server_ids"`
+	CheckIds  []int64 `json:"check_ids"`
+}
 
 type ServersOverviewRow struct {
 	ID           int64      `json:"id"`
@@ -601,8 +696,14 @@ type ServersOverviewRow struct {
 }
 
 // Read models for the dashboard API (internal/server/api).
-func (q *Queries) ServersOverview(ctx context.Context) ([]ServersOverviewRow, error) {
-	rows, err := q.db.Query(ctx, serversOverview)
+// Scoped: servers hosting a site in scope, counting only what is in scope.
+func (q *Queries) ServersOverview(ctx context.Context, arg ServersOverviewParams) ([]ServersOverviewRow, error) {
+	rows, err := q.db.Query(ctx, serversOverview,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.ServerIds,
+		arg.CheckIds,
+	)
 	if err != nil {
 		return nil, err
 	}

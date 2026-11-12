@@ -6,6 +6,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/copanhq/copan/internal/server/auth"
 	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/scope"
 )
 
 type API struct {
@@ -27,6 +29,8 @@ type API struct {
 	Log       *slog.Logger
 	PublicURL string // for the install command shown after "Add server"
 	Now       func() time.Time
+	// ScopeFor is the sites a user may see; default: the whole fleet.
+	ScopeFor func(context.Context, auth.User) (scope.Scope, error)
 
 	q *db.Queries
 }
@@ -40,11 +44,14 @@ func (a *API) Handler() http.Handler {
 	if a.Now == nil {
 		a.Now = time.Now
 	}
+	if a.ScopeFor == nil {
+		a.ScopeFor = allSites
+	}
 	r := chi.NewRouter()
 	r.Use(auth.SameOrigin)
 	r.Post("/auth/login", a.Auth.Login)
 	r.Group(func(r chi.Router) {
-		r.Use(a.Auth.RequireUser)
+		r.Use(a.Auth.RequireUser, a.withScope)
 		r.Get("/auth/me", a.Auth.Me)
 		r.Post("/auth/logout", a.Auth.Logout)
 		r.Post("/auth/password", a.changePassword)
@@ -65,7 +72,7 @@ func (a *API) Handler() http.Handler {
 		r.Get("/mutes", a.mutes)
 
 		r.Group(func(r chi.Router) {
-			r.Use(auth.RequireAdmin)
+			r.Use(auth.RequireAdmin, requireAllSites)
 			r.Post("/servers", a.enroll)
 			r.Delete("/servers/{id}", a.deleteServer)
 			r.Post("/mutes", a.addMute)

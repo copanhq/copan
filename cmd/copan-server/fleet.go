@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/scope"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -54,7 +55,7 @@ func cmdVulns(ctx context.Context, args []string, stdout, stderr io.Writer, log 
 		return err
 	}
 	defer pool.Close()
-	groups, err := vulns.FleetVulns(ctx, db.New(pool), vulns.FleetFilter{Severities: order[:cut+1], DirectOnly: !*all, IncludeDev: *all})
+	groups, err := vulns.FleetVulns(ctx, db.New(pool), vulns.FleetFilter{Scope: scope.All(), Severities: order[:cut+1], DirectOnly: !*all, IncludeDev: *all})
 	if err != nil {
 		return err
 	}
@@ -98,7 +99,7 @@ func cmdEOL(ctx context.Context, args []string, stdout, stderr io.Writer, log *s
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	fleet, err := vulns.FleetEOL(ctx, db.New(pool), time.Now())
+	fleet, err := vulns.FleetEOL(ctx, db.New(pool), scope.All(), time.Now())
 	if err != nil {
 		return err
 	}
@@ -141,7 +142,7 @@ func cmdPackages(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 	defer pool.Close()
-	rows, err := db.New(pool).PackageUsage(ctx, db.PackageUsageParams{Name: *name, Ecosystem: *eco})
+	rows, err := db.New(pool).PackageUsage(ctx, db.PackageUsageParams{Name: *name, Ecosystem: *eco, AllSites: true, SiteIds: []int64{}})
 	if err != nil {
 		return err
 	}

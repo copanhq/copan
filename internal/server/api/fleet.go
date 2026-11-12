@@ -12,6 +12,7 @@ import (
 
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/scope"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -37,8 +38,9 @@ type serverSummary struct {
 	Cores        *float64   `json:"cores"`
 }
 
-func (a *API) serverSummaries(r *http.Request) ([]serverSummary, error) {
-	rows, err := a.q.ServersOverview(r.Context())
+func (a *API) serverSummaries(r *http.Request, v view) ([]serverSummary, error) {
+	all, servers, checks, sites := v.alertArgs()
+	rows, err := a.q.ServersOverview(r.Context(), db.ServersOverviewParams{AllSites: all, SiteIds: sites, ServerIds: servers, CheckIds: checks})
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +87,12 @@ func (a *API) serverSummaries(r *http.Request) ([]serverSummary, error) {
 
 func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	servers, err := a.serverSummaries(r)
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	servers, err := a.serverSummaries(r, v)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -135,7 +142,8 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp.Alerts = map[string]int{"critical": 0, "warning": 0}
-	counts, err := a.q.OpenAlertCounts(ctx)
+	all, scopedServers, scopedChecks, scopedSites := v.alertArgs()
+	counts, err := a.q.OpenAlertCounts(ctx, db.OpenAlertCountsParams{AllSites: all, ServerIds: scopedServers, CheckIds: scopedChecks, SiteIds: scopedSites})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -144,7 +152,7 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 		resp.Alerts[c.Severity] = int(c.N)
 	}
 
-	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh}, DirectOnly: true})
+	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{Scope: v.Scope, Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh}, DirectOnly: true})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -163,6 +171,7 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 	resp.Vulns.Packages = len(pkgs)
 	fixed, err := a.q.FixedVulnStats(ctx, db.FixedVulnStatsParams{
 		Since: a.Now().AddDate(0, 0, -30), Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh},
+		AllSites: all, SiteIds: scopedSites,
 	})
 	if err != nil {
 		a.fail(w, r, err)
@@ -173,7 +182,7 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 		resp.Vulns.MedianFixSeconds = &fixed.MedianSeconds
 	}
 
-	fleet, err := vulns.FleetEOL(ctx, a.q, a.Now())
+	fleet, err := vulns.FleetEOL(ctx, a.q, v.Scope, a.Now())
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -195,7 +204,7 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, c := range cs {
-		if c.Type != checks.TypeUptime || c.Status == checks.StatusPending {
+		if c.Type != checks.TypeUptime || c.Status == checks.StatusPending || !v.hasCheck(c.ID) {
 			continue
 		}
 		resp.Uptime.Total++
@@ -206,7 +215,8 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	open, err := a.q.AlertsPage(ctx, db.AlertsPageParams{State: "open", Lim: 10})
+	open, err := a.q.AlertsPage(ctx, db.AlertsPageParams{State: "open", Lim: 10,
+		AllSites: all, ServerIds: scopedServers, CheckIds: scopedChecks, SiteIds: scopedSites})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -220,7 +230,12 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) servers(w http.ResponseWriter, r *http.Request) {
-	s, err := a.serverSummaries(r)
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	s, err := a.serverSummaries(r, v)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -234,18 +249,22 @@ func (a *API) server(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	v, ok := a.see(w, r, func(v view) bool { return v.hasServer(id) })
+	if !ok {
+		return
+	}
 	srv, err := a.q.GetServer(ctx, id)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	all, err := a.serverSummaries(r)
+	summaries, err := a.serverSummaries(r, v)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
 	var summary serverSummary
-	for _, s := range all {
+	for _, s := range summaries {
 		if s.ID == id {
 			summary = s
 		}
@@ -257,7 +276,7 @@ func (a *API) server(w http.ResponseWriter, r *http.Request) {
 	}
 	live := make([]siteRow, 0, len(sites))
 	for _, s := range sites {
-		if s.GoneAt == nil {
+		if s.GoneAt == nil && v.Has(s.ID) {
 			live = append(live, siteRowFrom(s.ID, s.Domains, s.Path, s.Stack, s.FrameworkVersion, s.Runtime, s.ServerID, srv.Name, s.SeenAt))
 		}
 	}
@@ -266,7 +285,9 @@ func (a *API) server(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	open, err := a.q.AlertsForServer(ctx, pgInt8(id))
+	all, scopedServers, scopedChecks, scopedSites := v.alertArgs()
+	open, err := a.q.AlertsForServer(ctx, db.AlertsForServerParams{ServerID: pgInt8(id),
+		AllSites: all, ServerIds: scopedServers, CheckIds: scopedChecks, SiteIds: scopedSites})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -305,6 +326,9 @@ func (a *API) server(w http.ResponseWriter, r *http.Request) {
 func (a *API) serverMetrics(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
+		return
+	}
+	if _, ok := a.see(w, r, func(v view) bool { return v.hasServer(id) }); !ok {
 		return
 	}
 	key, since, bucket := rangeParam(r)
@@ -361,7 +385,13 @@ func siteRowFrom(id int64, domains []string, path, stack, fw string, runtime jso
 
 func (a *API) sites(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	rows, err := a.q.LiveSites(ctx)
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	all, ids := v.Args()
+	rows, err := a.q.LiveSites(ctx, db.LiveSitesParams{AllSites: all, SiteIds: ids})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -375,7 +405,7 @@ func (a *API) sites(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cs {
 		status[[2]string{c.Type, c.Target}] = c.Status
 	}
-	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh}, DirectOnly: true})
+	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{Scope: v.Scope, Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh}, DirectOnly: true})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -390,7 +420,7 @@ func (a *API) sites(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	eolBySite, err := a.eolBySite(r)
+	eolBySite, err := a.eolBySite(r, v)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -409,8 +439,8 @@ func (a *API) sites(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (a *API) eolBySite(r *http.Request) (map[int64][]vulns.Status, error) {
-	fleet, err := vulns.FleetEOL(r.Context(), a.q, a.Now())
+func (a *API) eolBySite(r *http.Request, v view) (map[int64][]vulns.Status, error) {
+	fleet, err := vulns.FleetEOL(r.Context(), a.q, v.Scope, a.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -457,6 +487,9 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, ok := a.see(w, r, func(v view) bool { return v.Has(id) }); !ok {
+		return
+	}
 	ctx := r.Context()
 	s, err := a.q.GetSite(ctx, id)
 	if err != nil {
@@ -481,7 +514,7 @@ func (a *API) site(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{IncludeDev: true})
+	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{Scope: scope.Sites(id), IncludeDev: true})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -555,6 +588,9 @@ func (a *API) checkRuns(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, ok := a.see(w, r, func(v view) bool { return v.hasCheck(id) }); !ok {
+		return
+	}
 	key, since, bucket := rangeParam(r)
 	rows, err := a.q.CheckRunSeries(r.Context(), db.CheckRunSeriesParams{Bucket: bucket, CheckID: id, Since: a.Now().Add(-since)})
 	if err != nil {
@@ -602,7 +638,14 @@ func (a *API) alerts(w http.ResponseWriter, r *http.Request) {
 	if state != "open" && state != "resolved" {
 		state = ""
 	}
-	list, err := a.q.AlertsPage(r.Context(), db.AlertsPageParams{State: state, Lim: 300})
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	all, servers, checks, sites := v.alertArgs()
+	list, err := a.q.AlertsPage(r.Context(), db.AlertsPageParams{State: state, Lim: 300,
+		AllSites: all, ServerIds: servers, CheckIds: checks, SiteIds: sites})
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -624,8 +667,13 @@ func (a *API) vulns(w http.ResponseWriter, r *http.Request) {
 		cut = 1
 	}
 	all := r.URL.Query().Get("all") == "1"
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	groups, err := vulns.FleetVulns(r.Context(), a.q, vulns.FleetFilter{
-		Severities: order[:cut+1], DirectOnly: !all, IncludeDev: all,
+		Scope: v.Scope, Severities: order[:cut+1], DirectOnly: !all, IncludeDev: all,
 		IncludeMuted: r.URL.Query().Get("muted") == "include",
 	})
 	if err != nil {
@@ -636,7 +684,12 @@ func (a *API) vulns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) eol(w http.ResponseWriter, r *http.Request) {
-	fleet, err := vulns.FleetEOL(r.Context(), a.q, a.Now())
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	fleet, err := vulns.FleetEOL(r.Context(), a.q, v.Scope, a.Now())
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -657,9 +710,15 @@ func (a *API) eol(w http.ResponseWriter, r *http.Request) {
 
 // packages: ?q=lara → matching names; ?name=laravel/framework[&ecosystem=composer] → where it's used.
 func (a *API) packages(w http.ResponseWriter, r *http.Request) {
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	all, ids := v.Args()
 	q := r.URL.Query()
 	if name := q.Get("name"); name != "" {
-		rows, err := a.q.PackageUsage(r.Context(), db.PackageUsageParams{Name: name, Ecosystem: q.Get("ecosystem")})
+		rows, err := a.q.PackageUsage(r.Context(), db.PackageUsageParams{Name: name, Ecosystem: q.Get("ecosystem"), AllSites: all, SiteIds: ids})
 		if err != nil {
 			a.fail(w, r, err)
 			return
@@ -672,7 +731,7 @@ func (a *API) packages(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []any{})
 		return
 	}
-	rows, err := a.q.SearchPackageNames(r.Context(), term)
+	rows, err := a.q.SearchPackageNames(r.Context(), db.SearchPackageNamesParams{Q: term, AllSites: all, SiteIds: ids})
 	if err != nil {
 		a.fail(w, r, err)
 		return

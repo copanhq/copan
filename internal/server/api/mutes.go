@@ -43,11 +43,21 @@ type muteView struct {
 
 // mutes: GET /mutes, active ones; ?all=1 with ended and expired ones.
 func (a *API) mutes(w http.ResponseWriter, r *http.Request) {
+	v, err := a.view(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	rows, err := a.q.ListMutes(r.Context(), r.URL.Query().Get("all") == "1")
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	// Limited to some sites: only the mutes on them. A fleet-wide mute's
+	// note can be about any site.
+	rows = slices.DeleteFunc(rows, func(m db.ListMutesRow) bool {
+		return !v.IsAll() && (!m.SiteID.Valid || !v.Has(m.SiteID.Int64))
+	})
 	out := make([]muteView, len(rows))
 	for i, m := range rows {
 		out[i] = muteView{

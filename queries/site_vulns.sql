@@ -75,6 +75,7 @@ WITH r AS (
                      WHERE x.a LIKE 'CVE-%' ORDER BY x.i LIMIT 1), v.id) AS vuln
     FROM site_vulns sv JOIN vulns v ON v.id = sv.vuln_id AND v.withdrawn_at IS NULL
     WHERE v.severity = ANY (@severities::text[]) AND sv.direct AND NOT sv.dev
+      AND (@all_sites::boolean OR sv.site_id = ANY (@site_ids::bigint[]))
 ), pairs AS (
     SELECT min(opened_at) AS first_opened, max(closed_at) AS last_closed,
            bool_or(closed_at IS NULL) AS still_open, bool_or(backfilled) AS backfilled,

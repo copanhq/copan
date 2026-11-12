@@ -56,6 +56,7 @@ WITH r AS (
                      WHERE x.a LIKE 'CVE-%' ORDER BY x.i LIMIT 1), v.id) AS vuln
     FROM site_vulns sv JOIN vulns v ON v.id = sv.vuln_id AND v.withdrawn_at IS NULL
     WHERE v.severity = ANY ($2::text[]) AND sv.direct AND NOT sv.dev
+      AND ($3::boolean OR sv.site_id = ANY ($4::bigint[]))
 ), pairs AS (
     SELECT min(opened_at) AS first_opened, max(closed_at) AS last_closed,
            bool_or(closed_at IS NULL) AS still_open, bool_or(backfilled) AS backfilled,
@@ -73,6 +74,8 @@ WHERE NOT still_open AND last_reason IN ('upgraded', 'removed') AND last_closed 
 type FixedVulnStatsParams struct {
 	Since      time.Time `json:"since"`
 	Severities []string  `json:"severities"`
+	AllSites   bool      `json:"all_sites"`
+	SiteIds    []int64   `json:"site_ids"`
 }
 
 type FixedVulnStatsRow struct {
@@ -88,7 +91,12 @@ type FixedVulnStatsRow struct {
 // Time to fix runs from the first opening to the last close of the pair; a
 // pair with a backfilled row has no known start and is left out of it.
 func (q *Queries) FixedVulnStats(ctx context.Context, arg FixedVulnStatsParams) (FixedVulnStatsRow, error) {
-	row := q.db.QueryRow(ctx, fixedVulnStats, arg.Since, arg.Severities)
+	row := q.db.QueryRow(ctx, fixedVulnStats,
+		arg.Since,
+		arg.Severities,
+		arg.AllSites,
+		arg.SiteIds,
+	)
 	var i FixedVulnStatsRow
 	err := row.Scan(&i.Fixed, &i.Timed, &i.MedianSeconds)
 	return i, err

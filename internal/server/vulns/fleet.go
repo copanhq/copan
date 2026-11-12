@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/scope"
 )
 
 // Affected is one site hit by a vulnerability.
@@ -52,6 +53,9 @@ type VulnGroup struct {
 }
 
 type FleetFilter struct {
+	// Sites to include. The zero Scope includes none: pass scope.All() for
+	// the whole fleet.
+	Scope      scope.Scope
 	Severities []string // default: all
 	DirectOnly bool
 	IncludeDev bool
@@ -66,7 +70,8 @@ func FleetVulns(ctx context.Context, q *db.Queries, f FleetFilter) ([]VulnGroup,
 	if len(sev) == 0 {
 		sev = []string{SeverityCritical, SeverityHigh, SeverityMedium, SeverityLow, SeverityUnknown}
 	}
-	rows, err := q.FleetVulns(ctx, db.FleetVulnsParams{Severities: sev, DirectOnly: f.DirectOnly, IncludeDev: f.IncludeDev})
+	all, ids := f.Scope.Args()
+	rows, err := q.FleetVulns(ctx, db.FleetVulnsParams{Severities: sev, DirectOnly: f.DirectOnly, IncludeDev: f.IncludeDev, AllSites: all, SiteIds: ids})
 	if err != nil {
 		return nil, err
 	}
@@ -200,15 +205,16 @@ type SiteEOL struct {
 	Statuses   []Status
 }
 
-// FleetEOL evaluates every live site's runtimes and framework and every
-// server's OS against endoflife.date.
-func FleetEOL(ctx context.Context, q *db.Queries, now time.Time) ([]SiteEOL, error) {
+// FleetEOL evaluates the runtimes and framework of every live site in scope,
+// and the OS of every server hosting one, against endoflife.date.
+func FleetEOL(ctx context.Context, q *db.Queries, sc scope.Scope, now time.Time) ([]SiteEOL, error) {
+	all, ids := sc.Args()
 	cat, err := LoadCatalog(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	var out []SiteEOL
-	servers, err := q.ListServersOS(ctx)
+	servers, err := q.ListServersOS(ctx, db.ListServersOSParams{AllSites: all, SiteIds: ids})
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +223,7 @@ func FleetEOL(ctx context.Context, q *db.Queries, now time.Time) ([]SiteEOL, err
 			out = append(out, SiteEOL{ServerID: s.ID, ServerName: s.Name, Site: s.OsName, Statuses: []Status{cat.Status(comp, now)}})
 		}
 	}
-	sites, err := q.ListLiveSitesForEOL(ctx)
+	sites, err := q.ListLiveSitesForEOL(ctx, db.ListLiveSitesForEOLParams{AllSites: all, SiteIds: ids})
 	if err != nil {
 		return nil, err
 	}

@@ -46,6 +46,7 @@ JOIN servers srv ON srv.id = s.server_id
 WHERE v.severity = ANY (@severities::text[])
   AND (NOT @direct_only::boolean OR sp.direct)
   AND (@include_dev::boolean OR NOT sp.dev)
+  AND (@all_sites::boolean OR s.id = ANY (@site_ids::bigint[]))
 ORDER BY CASE v.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
          v.cvss_score DESC NULLS LAST, v.id, srv.name, s.id;
 
@@ -60,6 +61,7 @@ JOIN site_packages sp ON sp.package_id = p.id
 JOIN sites s ON s.id = sp.site_id AND s.gone_at IS NULL
 JOIN servers srv ON srv.id = s.server_id
 WHERE p.name = @name AND (@ecosystem::text = '' OR p.ecosystem = @ecosystem::text)
+  AND (@all_sites::boolean OR s.id = ANY (@site_ids::bigint[]))
 ORDER BY p.version, srv.name, s.id;
 
 -- name: UpsertEOLCycles :exec
@@ -78,7 +80,7 @@ SELECT * FROM eol_cycles ORDER BY product, cycle;
 SELECT s.id, s.domains, s.path, s.stack, s.runtime, s.framework_version,
        srv.id AS server_id, srv.name AS server_name
 FROM sites s JOIN servers srv ON srv.id = s.server_id
-WHERE s.gone_at IS NULL
+WHERE s.gone_at IS NULL AND (@all_sites::boolean OR s.id = ANY (@site_ids::bigint[]))
 ORDER BY srv.name, s.id;
 
 -- name: ListServersOS :many
@@ -88,6 +90,7 @@ SELECT id, name,
        coalesce(host->'os'->>'versionId', '')::text AS os_version,
        coalesce(host->'os'->>'prettyName', '')::text AS os_name
 FROM servers WHERE host IS NOT NULL
+  AND (@all_sites::boolean OR EXISTS (SELECT 1 FROM sites x WHERE x.server_id = servers.id AND x.id = ANY (@site_ids::bigint[])))
 ORDER BY name;
 
 -- name: ListPackageVulnPairs :many

@@ -62,6 +62,9 @@ func (a *API) siteDeploys(w http.ResponseWriter, r *http.Request) {
 		}
 		before = n
 	}
+	if _, ok := a.see(w, r, func(v view) bool { return v.Has(id) }); !ok {
+		return
+	}
 	ctx := r.Context()
 	if _, err := a.q.GetSite(ctx, id); err != nil {
 		a.fail(w, r, err)

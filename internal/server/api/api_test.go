@@ -28,6 +28,7 @@ import (
 	"github.com/copanhq/copan/internal/server/checks"
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
+	"github.com/copanhq/copan/internal/server/scope"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -42,6 +43,9 @@ type env struct {
 	t    *testing.T
 	pool *pgxpool.Pool
 	srv  *httptest.Server
+	api  *API
+	// Users whose email starts with "scoped" see only these sites.
+	scoped []int64
 }
 
 func setup(t *testing.T) *env {
@@ -49,12 +53,19 @@ func setup(t *testing.T) *env {
 	pool := dbtest.New(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	au := auth.New(pool, false, log)
-	a := &API{Pool: pool, Auth: au, Log: log, PublicURL: "https://monitor.example.com"}
+	e := &env{t: t, pool: pool}
+	a := &API{Pool: pool, Auth: au, Log: log, PublicURL: "https://monitor.example.com",
+		ScopeFor: func(_ context.Context, u auth.User) (scope.Scope, error) {
+			if strings.HasPrefix(u.Email, "scoped") {
+				return scope.Sites(e.scoped...), nil
+			}
+			return scope.All(), nil
+		}}
 	r := chi.NewRouter()
 	r.Mount("/api", au.Sessions.LoadAndSave(a.Handler()))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
-	e := &env{t: t, pool: pool, srv: srv}
+	e.srv, e.api = srv, a
 	e.user("admin@example.com", "admin")
 	e.user("viewer@example.com", "viewer")
 	return e

@@ -42,6 +42,7 @@ JOIN servers srv ON srv.id = s.server_id
 WHERE v.severity = ANY ($1::text[])
   AND (NOT $2::boolean OR sp.direct)
   AND ($3::boolean OR NOT sp.dev)
+  AND ($4::boolean OR s.id = ANY ($5::bigint[]))
 ORDER BY CASE v.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
          v.cvss_score DESC NULLS LAST, v.id, srv.name, s.id
 `
@@ -50,6 +51,8 @@ type FleetVulnsParams struct {
 	Severities []string `json:"severities"`
 	DirectOnly bool     `json:"direct_only"`
 	IncludeDev bool     `json:"include_dev"`
+	AllSites   bool     `json:"all_sites"`
+	SiteIds    []int64  `json:"site_ids"`
 }
 
 type FleetVulnsRow struct {
@@ -75,7 +78,13 @@ type FleetVulnsRow struct {
 
 // Every (vulnerability, affected site) pair on live sites, worst first.
 func (q *Queries) FleetVulns(ctx context.Context, arg FleetVulnsParams) ([]FleetVulnsRow, error) {
-	rows, err := q.db.Query(ctx, fleetVulns, arg.Severities, arg.DirectOnly, arg.IncludeDev)
+	rows, err := q.db.Query(ctx, fleetVulns,
+		arg.Severities,
+		arg.DirectOnly,
+		arg.IncludeDev,
+		arg.AllSites,
+		arg.SiteIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -150,9 +159,14 @@ const listLiveSitesForEOL = `-- name: ListLiveSitesForEOL :many
 SELECT s.id, s.domains, s.path, s.stack, s.runtime, s.framework_version,
        srv.id AS server_id, srv.name AS server_name
 FROM sites s JOIN servers srv ON srv.id = s.server_id
-WHERE s.gone_at IS NULL
+WHERE s.gone_at IS NULL AND ($1::boolean OR s.id = ANY ($2::bigint[]))
 ORDER BY srv.name, s.id
 `
+
+type ListLiveSitesForEOLParams struct {
+	AllSites bool    `json:"all_sites"`
+	SiteIds  []int64 `json:"site_ids"`
+}
 
 type ListLiveSitesForEOLRow struct {
 	ID               int64           `json:"id"`
@@ -165,8 +179,8 @@ type ListLiveSitesForEOLRow struct {
 	ServerName       string          `json:"server_name"`
 }
 
-func (q *Queries) ListLiveSitesForEOL(ctx context.Context) ([]ListLiveSitesForEOLRow, error) {
-	rows, err := q.db.Query(ctx, listLiveSitesForEOL)
+func (q *Queries) ListLiveSitesForEOL(ctx context.Context, arg ListLiveSitesForEOLParams) ([]ListLiveSitesForEOLRow, error) {
+	rows, err := q.db.Query(ctx, listLiveSitesForEOL, arg.AllSites, arg.SiteIds)
 	if err != nil {
 		return nil, err
 	}
@@ -229,8 +243,14 @@ SELECT id, name,
        coalesce(host->'os'->>'versionId', '')::text AS os_version,
        coalesce(host->'os'->>'prettyName', '')::text AS os_name
 FROM servers WHERE host IS NOT NULL
+  AND ($1::boolean OR EXISTS (SELECT 1 FROM sites x WHERE x.server_id = servers.id AND x.id = ANY ($2::bigint[])))
 ORDER BY name
 `
+
+type ListServersOSParams struct {
+	AllSites bool    `json:"all_sites"`
+	SiteIds  []int64 `json:"site_ids"`
+}
 
 type ListServersOSRow struct {
 	ID        int64  `json:"id"`
@@ -241,8 +261,8 @@ type ListServersOSRow struct {
 }
 
 // OS from the latest host snapshot (protojson field names).
-func (q *Queries) ListServersOS(ctx context.Context) ([]ListServersOSRow, error) {
-	rows, err := q.db.Query(ctx, listServersOS)
+func (q *Queries) ListServersOS(ctx context.Context, arg ListServersOSParams) ([]ListServersOSRow, error) {
+	rows, err := q.db.Query(ctx, listServersOS, arg.AllSites, arg.SiteIds)
 	if err != nil {
 		return nil, err
 	}
@@ -291,12 +311,15 @@ JOIN site_packages sp ON sp.package_id = p.id
 JOIN sites s ON s.id = sp.site_id AND s.gone_at IS NULL
 JOIN servers srv ON srv.id = s.server_id
 WHERE p.name = $1 AND ($2::text = '' OR p.ecosystem = $2::text)
+  AND ($3::boolean OR s.id = ANY ($4::bigint[]))
 ORDER BY p.version, srv.name, s.id
 `
 
 type PackageUsageParams struct {
-	Name      string `json:"name"`
-	Ecosystem string `json:"ecosystem"`
+	Name      string  `json:"name"`
+	Ecosystem string  `json:"ecosystem"`
+	AllSites  bool    `json:"all_sites"`
+	SiteIds   []int64 `json:"site_ids"`
 }
 
 type PackageUsageRow struct {
@@ -314,7 +337,12 @@ type PackageUsageRow struct {
 
 // "Where is package X": every live site using a package by that name.
 func (q *Queries) PackageUsage(ctx context.Context, arg PackageUsageParams) ([]PackageUsageRow, error) {
-	rows, err := q.db.Query(ctx, packageUsage, arg.Name, arg.Ecosystem)
+	rows, err := q.db.Query(ctx, packageUsage,
+		arg.Name,
+		arg.Ecosystem,
+		arg.AllSites,
+		arg.SiteIds,
+	)
 	if err != nil {
 		return nil, err
 	}

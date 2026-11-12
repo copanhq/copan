@@ -22,6 +22,7 @@ import (
 
 	"github.com/copanhq/copan/internal/server/db"
 	"github.com/copanhq/copan/internal/server/db/dbtest"
+	"github.com/copanhq/copan/internal/server/scope"
 )
 
 func TestCVSS3(t *testing.T) {
@@ -224,7 +225,7 @@ func TestSync(t *testing.T) {
 	}
 
 	q := db.New(pool)
-	groups, err := FleetVulns(ctx, q, FleetFilter{})
+	groups, err := FleetVulns(ctx, q, FleetFilter{Scope: scope.All()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +245,7 @@ func TestSync(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("fleet vulns:\n got %q\nwant %q", got, want)
 	}
-	direct, _ := FleetVulns(ctx, q, FleetFilter{Severities: []string{SeverityCritical, SeverityHigh}, DirectOnly: true})
+	direct, _ := FleetVulns(ctx, q, FleetFilter{Scope: scope.All(), Severities: []string{SeverityCritical, SeverityHigh}, DirectOnly: true})
 	if len(direct) != 1 || direct[0].ID != "CVE-GHSA-crit" {
 		t.Errorf("direct high+: %+v", direct)
 	}
@@ -267,7 +268,7 @@ func TestSync(t *testing.T) {
 	if n := f.fetches.Load() - before; n != 1 {
 		t.Errorf("fetched %d advisories, want only the modified one", n)
 	}
-	groups, _ = FleetVulns(ctx, q, FleetFilter{})
+	groups, _ = FleetVulns(ctx, q, FleetFilter{Scope: scope.All()})
 	if len(groups) != 2 || groups[0].Sites[0].FixedIn[0] != "8.83.29" {
 		t.Errorf("after resync: %+v", groups)
 	}
@@ -414,7 +415,7 @@ func TestSameCVEFromTwoDatabasesIsOneVulnerability(t *testing.T) {
 	if _, err := s.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	groups, _ := FleetVulns(context.Background(), db.New(pool), FleetFilter{})
+	groups, _ := FleetVulns(context.Background(), db.New(pool), FleetFilter{Scope: scope.All()})
 	if len(groups) != 1 {
 		t.Fatalf("groups = %d, want 1 for one CVE", len(groups))
 	}
@@ -440,7 +441,7 @@ func TestSyncDetailFailureRetries(t *testing.T) {
 	if _, err := s.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if g, _ := FleetVulns(ctx, db.New(pool), FleetFilter{}); len(g) != 1 {
+	if g, _ := FleetVulns(ctx, db.New(pool), FleetFilter{Scope: scope.All()}); len(g) != 1 {
 		t.Errorf("laravel must be retried after the failed fetch: %+v", g)
 	}
 }
@@ -475,7 +476,7 @@ func TestEOL(t *testing.T) {
 	}
 
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	fleet, err := FleetEOL(ctx, db.New(pool), now)
+	fleet, err := FleetEOL(ctx, db.New(pool), scope.All(), now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,13 +1,18 @@
 -- Read models for the dashboard API (internal/server/api).
 
 -- name: ServersOverview :many
+-- Scoped: servers hosting a site in scope, counting only what is in scope.
 SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
        (s.token_hash IS NOT NULL)::boolean AS enrolled,
        coalesce(s.host->'os'->>'prettyName', '')::text AS os,
-       (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL)::int AS sites,
-       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical')::int AS critical,
-       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'warning')::int AS warning
+       (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL
+          AND (@all_sites::boolean OR x.id = ANY (@site_ids::bigint[])))::int AS sites,
+       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical'
+          AND alert_in_scope(a.subject, @all_sites::boolean, @server_ids::bigint[], @check_ids::bigint[], @site_ids::bigint[]))::int AS critical,
+       (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'warning'
+          AND alert_in_scope(a.subject, @all_sites::boolean, @server_ids::bigint[], @check_ids::bigint[], @site_ids::bigint[]))::int AS warning
 FROM servers s
+WHERE @all_sites::boolean OR s.id = ANY (@server_ids::bigint[])
 ORDER BY s.name, s.id;
 
 -- name: LatestMetrics :many
@@ -29,7 +34,7 @@ ORDER BY 1, 2;
 -- name: LiveSites :many
 SELECT s.*, srv.name AS server_name
 FROM sites s JOIN servers srv ON srv.id = s.server_id
-WHERE s.gone_at IS NULL
+WHERE s.gone_at IS NULL AND (@all_sites::boolean OR s.id = ANY (@site_ids::bigint[]))
 ORDER BY s.domains[1], s.id;
 
 -- name: GetSite :one
@@ -48,11 +53,13 @@ WHERE check_id = @check_id AND time > @since
 GROUP BY 1 ORDER BY 1;
 
 -- name: AlertsForServer :many
-SELECT * FROM alerts WHERE server_id = @server_id AND state = 'open' ORDER BY opened_at DESC;
+SELECT * FROM alerts
+WHERE server_id = @server_id AND state = 'open' AND alert_in_scope(subject, @all_sites::boolean, @server_ids::bigint[], @check_ids::bigint[], @site_ids::bigint[])
+ORDER BY opened_at DESC;
 
 -- name: AlertsPage :many
 SELECT * FROM alerts
-WHERE (@state::text = '' OR state = @state::text)
+WHERE (@state::text = '' OR state = @state::text) AND alert_in_scope(subject, @all_sites::boolean, @server_ids::bigint[], @check_ids::bigint[], @site_ids::bigint[])
 ORDER BY opened_at DESC
 LIMIT @lim;
 
@@ -61,13 +68,15 @@ SELECT d.*, c.name AS channel_name FROM alert_deliveries d JOIN alert_channels c
 WHERE d.alert_id = ANY (@alert_ids::bigint[]) ORDER BY d.id;
 
 -- name: OpenAlertCounts :many
-SELECT severity, count(*)::int AS n FROM alerts WHERE state = 'open' GROUP BY severity;
+SELECT severity, count(*)::int AS n FROM alerts
+WHERE state = 'open' AND alert_in_scope(subject, @all_sites::boolean, @server_ids::bigint[], @check_ids::bigint[], @site_ids::bigint[])
+GROUP BY severity;
 
 -- name: SearchPackageNames :many
 SELECT DISTINCT p.ecosystem, p.name FROM packages p
 JOIN site_packages sp ON sp.package_id = p.id
 JOIN sites s ON s.id = sp.site_id AND s.gone_at IS NULL
-WHERE p.name ILIKE '%' || @q::text || '%'
+WHERE p.name ILIKE '%' || @q::text || '%' AND (@all_sites::boolean OR s.id = ANY (@site_ids::bigint[]))
 ORDER BY p.name LIMIT 20;
 
 -- name: DeleteServer :execrows
@@ -95,3 +104,8 @@ SELECT dc.deploy_id, dc.change, p.ecosystem, p.name, p.version, dc.direct, dc.de
 FROM deploy_changes dc JOIN packages p ON p.id = dc.package_id
 WHERE dc.deploy_id = ANY (@deploy_ids::bigint[])
 ORDER BY dc.deploy_id, p.ecosystem, p.name, p.version;
+
+-- name: ScopedSites :many
+-- The sites of a limited scope, live or gone, with what their visibility
+-- extends to: their servers, and their domains for the checks.
+SELECT id, server_id, domains FROM sites WHERE id = ANY (@site_ids::bigint[]);
