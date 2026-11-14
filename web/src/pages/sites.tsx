@@ -83,15 +83,7 @@ export function SitesPage() {
                       <CheckBadge status={s.ssl} label={s.ssl === "ok" ? "valid" : s.ssl === "fail" ? "invalid" : undefined} />
                     </TableCell>
                     <TableCell className="tabular-nums">
-                      {s.critical + s.high === 0 ? (
-                        <span className="text-muted-foreground">0</span>
-                      ) : (
-                        <span>
-                          {s.critical > 0 && <span className="font-semibold text-destructive">{s.critical} critical</span>}
-                          {s.critical > 0 && s.high > 0 && ", "}
-                          {s.high > 0 && <span>{s.high} high</span>}
-                        </span>
-                      )}
+                      <VulnCounts critical={s.critical} high={s.high} total={s.vulns} />
                     </TableCell>
                     <TableCell>
                       <EOLBadge status={s.eol} />
@@ -104,6 +96,26 @@ export function SitesPage() {
         </Card>
       )}
     </>
+  );
+}
+
+// Critical and high count direct production dependencies, the ones that alert;
+// "other" is the rest of what the site page lists.
+function VulnCounts({ critical, high, total }: { critical: number; high: number; total: number }) {
+  const other = total - critical - high;
+  if (total === 0) return <span className="text-muted-foreground">0</span>;
+  return (
+    <span>
+      {critical > 0 && <span className="font-semibold text-destructive">{critical} critical</span>}
+      {critical > 0 && high > 0 && ", "}
+      {high > 0 && <span>{high} high</span>}
+      {other > 0 && (
+        <span className="text-muted-foreground" title="Medium, low or unscored, or in transitive or dev dependencies">
+          {critical + high > 0 ? " + " : ""}
+          {other} other
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -138,6 +150,7 @@ export function SitePage() {
   const q = useQuery({ queryKey: ["site", id], queryFn: () => api.get<SiteDetail>(`/sites/${id}`), refetchInterval: 60_000 });
   const [pkgFilter, setPkgFilter] = useState("");
   const [outdatedOnly, setOutdatedOnly] = useState(false);
+  const [showDev, setShowDev] = useState(false);
   if (q.isPending) return <Loading rows={8} />;
   if (q.isError) return <ErrorBox error={q.error} />;
   const { site: s, checks, dns, packages, vulns, eol, detail, gone_at, app_health } = q.data;
@@ -145,6 +158,8 @@ export function SitePage() {
   const f = pkgFilter.trim().toLowerCase();
   const updateRank = { major: 3, minor: 2, patch: 1, "": 0 };
   const outdatedCount = packages.filter((p) => p.update).length;
+  const devVulnCount = vulns.filter((v) => v.dev).length;
+  const shownVulns = showDev ? vulns : vulns.filter((v) => !v.dev);
   const shownPkgs = packages
     .filter((p) => (!f || p.name.toLowerCase().includes(f)) && (!outdatedOnly || p.update))
     .sort((a, b) => b.vulns - a.vulns || updateRank[b.update ?? ""] - updateRank[a.update ?? ""] || Number(b.direct) - Number(a.direct) || a.name.localeCompare(b.name));
@@ -236,11 +251,19 @@ export function SitePage() {
 
       <Card className="mt-4">
         <CardHeader>
-          <CardTitle>Vulnerabilities ({vulns.length})</CardTitle>
+          <CardTitle>Vulnerabilities ({shownVulns.length})</CardTitle>
+          {devVulnCount > 0 && (
+            <label className="col-start-2 row-span-2 row-start-1 flex items-center gap-1.5 self-start justify-self-end text-xs text-muted-foreground">
+              <Switch checked={showDev} onCheckedChange={setShowDev} aria-label="Show dev dependencies" />
+              {devVulnCount} in dev dependencies
+            </label>
+          )}
         </CardHeader>
         <CardContent>
-          {vulns.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No known vulnerabilities in this site's packages.</p>
+          {shownVulns.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {vulns.length === 0 ? "No known vulnerabilities in this site's packages." : "No known vulnerabilities outside dev dependencies."}
+            </p>
           ) : (
             <Table>
               <TableHeader>
@@ -253,7 +276,7 @@ export function SitePage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {vulns.map((v) => (
+                {shownVulns.map((v) => (
                   <TableRow key={v.id + v.package}>
                     <TableCell>
                       <SeverityBadge severity={v.severity} />

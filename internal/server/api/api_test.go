@@ -376,6 +376,45 @@ func TestReadAPI(t *testing.T) {
 	}
 }
 
+// The list's total must match the site page with dev hidden (the page's
+// default); critical/high count only direct dependencies, which alert.
+func TestSitesVulnCounts(t *testing.T) {
+	e := setup(t)
+	_, site := seedFleet(e) // direct critical GHSA-x on laravel/framework
+	e.exec(`INSERT INTO packages (purl, ecosystem, name, version) VALUES
+		('pkg:composer/guzzlehttp/psr7@1.8.0', 'composer', 'guzzlehttp/psr7', '1.8.0'),
+		('pkg:composer/monolog/monolog@2.0.0', 'composer', 'monolog/monolog', '2.0.0'),
+		('pkg:composer/phpunit/phpunit@9.0.0', 'composer', 'phpunit/phpunit', '9.0.0')`)
+	e.exec(`INSERT INTO site_packages (site_id, package_id, direct, dev)
+		SELECT $1, id, name <> 'guzzlehttp/psr7', name = 'phpunit/phpunit' FROM packages WHERE name <> 'laravel/framework'`, site)
+	e.exec(`INSERT INTO vulns (id, severity, fetched_at) VALUES
+		('GHSA-trans', 'critical', now()), ('GHSA-med', 'medium', now()), ('GHSA-dev', 'high', now())`)
+	e.exec(`INSERT INTO package_vulns (package_id, vuln_id)
+		SELECT id, CASE name WHEN 'guzzlehttp/psr7' THEN 'GHSA-trans' WHEN 'monolog/monolog' THEN 'GHSA-med' ELSE 'GHSA-dev' END
+		FROM packages WHERE name <> 'laravel/framework'`)
+
+	c := e.client().login("viewer@example.com")
+	var sites []siteRow
+	c.get("/sites", &sites)
+	var det struct {
+		Vulns []struct {
+			ID  string
+			Dev bool
+		}
+	}
+	c.get(fmt.Sprintf("/sites/%d", site), &det)
+	nonDev := 0
+	for _, v := range det.Vulns {
+		if !v.Dev {
+			nonDev++
+		}
+	}
+	// The site API still returns dev vulnerabilities: the page's switch shows them.
+	if len(sites) != 1 || sites[0].Critical != 1 || sites[0].High != 0 || sites[0].Vulns != 3 || len(det.Vulns) != 4 || nonDev != sites[0].Vulns {
+		t.Errorf("sites = %+v, detail vulns = %+v", sites, det.Vulns)
+	}
+}
+
 func TestSiteDeploys(t *testing.T) {
 	e := setup(t)
 	_, site := seedFleet(e)

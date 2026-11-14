@@ -102,8 +102,9 @@ export interface SiteRow {
   seen_at: string;
   uptime: CheckStatus | "";
   ssl: CheckStatus | "";
-  critical: number;
+  critical: number; // direct, non-dev
   high: number;
+  vulns: number; // any severity, transitive included, dev excluded
   eol: EOLStatus | "";
 }
 

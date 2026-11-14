@@ -377,7 +377,8 @@ type siteRow struct {
 	SSL              string            `json:"ssl"`      //
 	Critical         int               `json:"critical"` // direct critical vulnerabilities
 	High             int               `json:"high"`
-	EOL              string            `json:"eol"` // worst EOL status of runtime/framework
+	Vulns            int               `json:"vulns"` // any severity, transitive included, dev excluded
+	EOL              string            `json:"eol"`   // worst EOL status of runtime/framework
 }
 
 func siteRowFrom(id int64, domains []string, path, stack, fw string, runtime json.RawMessage, serverID int64, serverName string, seen time.Time) siteRow {
@@ -409,17 +410,24 @@ func (a *API) sites(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cs {
 		status[[2]string{c.Type, c.Target}] = c.Status
 	}
-	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{Scope: v.Scope, Severities: []string{vulns.SeverityCritical, vulns.SeverityHigh}, DirectOnly: true})
+	// Same as the site page with dev dependencies hidden (its default), so
+	// Vulns matches that list; Critical and High are the direct ones, which alert.
+	groups, err := vulns.FleetVulns(ctx, a.q, vulns.FleetFilter{Scope: v.Scope})
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	crit, high := map[int64]int{}, map[int64]int{}
+	crit, high, total := map[int64]int{}, map[int64]int{}, map[int64]int{}
 	for _, g := range groups {
 		for _, s := range g.Sites {
-			if g.Severity == vulns.SeverityCritical {
+			total[s.SiteID]++
+			if !s.Direct {
+				continue
+			}
+			switch g.Severity {
+			case vulns.SeverityCritical:
 				crit[s.SiteID]++
-			} else {
+			case vulns.SeverityHigh:
 				high[s.SiteID]++
 			}
 		}
@@ -436,7 +444,7 @@ func (a *API) sites(w http.ResponseWriter, r *http.Request) {
 			row.Uptime = status[[2]string{checks.TypeUptime, s.Domains[0]}]
 			row.SSL = status[[2]string{checks.TypeSSL, s.Domains[0]}]
 		}
-		row.Critical, row.High = crit[s.ID], high[s.ID]
+		row.Critical, row.High, row.Vulns = crit[s.ID], high[s.ID], total[s.ID]
 		row.EOL = worstEOL(eolBySite[s.ID])
 		out = append(out, row)
 	}
