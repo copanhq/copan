@@ -89,7 +89,9 @@ func Scan(fsys fs.FS, dir string) Result {
 		name := path.Join(dir, p.file)
 		data, err := readFile(fsys, name)
 		if err != nil {
-			if !isNotExist(err) {
+			if errors.Is(err, fs.ErrPermission) {
+				res.Warnings = append(res.Warnings, p.file+": permission denied")
+			} else if !isNotExist(err) {
 				res.Warnings = append(res.Warnings, fmt.Sprintf("%s: %v", p.file, err))
 			}
 			continue

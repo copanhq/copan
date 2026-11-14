@@ -70,7 +70,8 @@ type Site struct {
 	NginxFiles []string `json:"nginx_files,omitempty"`
 	Warnings   []string `json:"warnings"`
 
-	hints []string // reasons the path is unknown; dropped if an override sets it
+	hints   []string // reasons the path is unknown; dropped if an override sets it
+	blocked bool     // Path is set but the agent may not read it: skip probes that would only repeat that
 }
 
 type Backend struct {
@@ -148,8 +149,12 @@ func (d *discoverer) addServer(srv nginx.Server) {
 			continue // ACME webroot, not the application
 		}
 		dir := path.Clean(p.Path)
-		if !d.exists(dir) {
-			hints = append(hints, fmt.Sprintf("%s %s does not exist", p.Kind, p.Path))
+		if err := d.access(dir); err != nil {
+			if be, ok := errors.AsType[*blockedError](err); ok {
+				hints = append(hints, fmt.Sprintf("%s %s: %s", p.Kind, p.Path, be.hint()))
+			} else {
+				hints = append(hints, fmt.Sprintf("%s %s does not exist", p.Kind, p.Path))
+			}
 			continue
 		}
 		appPath, stack := d.findApp(dir)
@@ -255,8 +260,13 @@ func (d *discoverer) applyOverrides(overrides []config.Site) {
 		if o.Path != "" {
 			s.Path = path.Clean(o.Path)
 			s.hints = nil
+			err := d.access(s.Path)
+			be, blocked := errors.AsType[*blockedError](err)
+			s.blocked = blocked
 			switch detected := d.stackAt(s.Path); {
-			case !d.exists(s.Path):
+			case blocked:
+				s.Warnings = append(s.Warnings, fmt.Sprintf("agent.yaml path %s is not readable: %s", s.Path, be.hint()))
+			case err != nil:
 				s.Warnings = append(s.Warnings, fmt.Sprintf("agent.yaml path %s does not exist", s.Path))
 			case o.Stack == "" && detected != "":
 				s.Stack = detected
@@ -331,7 +341,7 @@ func (d *discoverer) finalize(s *Site) {
 		}
 	}
 
-	if _, set := s.Runtime["python"]; !set && s.Stack == config.StackDjango && s.Path != "" {
+	if _, set := s.Runtime["python"]; !set && s.Stack == config.StackDjango && s.Path != "" && !s.blocked {
 		if v, ok := d.pythonVersion(s.Path); ok {
 			s.Runtime["python"] = v
 		} else {
@@ -339,7 +349,7 @@ func (d *discoverer) finalize(s *Site) {
 		}
 	}
 
-	if d.packages && s.Path != "" {
+	if d.packages && s.Path != "" && !s.blocked {
 		d.readPackages(s)
 	}
 
