@@ -55,6 +55,7 @@ Commands:
   vulns      vulnerabilities across the fleet (vulns sync: ask OSV now)
   eol        end-of-life runtimes, frameworks and OSes (eol sync: refresh now)
   packages   where a package is used: packages --name laravel/framework
+  release    agent releases for self-update: release add [--latest] BINARY..., release list
   version    print version
 
 Environment:
@@ -103,6 +104,8 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = cmdEOL(ctx, rest, stdout, stderr, log)
 	case "packages":
 		err = cmdPackages(ctx, rest, stdout, stderr)
+	case "release":
+		err = cmdRelease(ctx, rest, stdout, stderr)
 	case "version", "--version":
 		fmt.Fprintln(stdout, version)
 		return 0
@@ -256,6 +259,7 @@ func router(pool *pgxpool.Pool, e env, box *secrets.Box, log *slog.Logger) http.
 	})
 	r.Get("/install.sh", web.InstallScript)
 	r.Get("/download/{file}", web.Downloads(e.downloadDir))
+	r.Get("/download/{version}/{file}", web.Downloads(e.downloadDir))
 
 	// Connect: one handler per procedure under /copan.agent.v1.AgentService/.
 	cs := connect.NewServer(ingest.Auth(db.New(pool)))

@@ -225,9 +225,11 @@ jobs:
       - name: shellcheck
         run: shellcheck -s sh deploy/install.sh
 
-      - name: install.sh embeds deploy/copan-agent.service unchanged
+      - name: install.sh embeds the systemd units in deploy/ unchanged
         run: |
           sed -n "/^cat >\"\$UNIT\" <<'UNIT'\$/,/^UNIT\$/p" deploy/install.sh | sed '1d;$d' | diff -u deploy/copan-agent.service -
+          sed -n "/^cat >\"\$UPDATE_PATH_UNIT\" <<'UPDATE_PATH'\$/,/^UPDATE_PATH\$/p" deploy/install.sh | sed '1d;$d' | diff -u deploy/copan-agent-update.path -
+          sed -n "/^cat >\"\$UPDATE_UNIT\" <<'UPDATE_UNIT'\$/,/^UPDATE_UNIT\$/p" deploy/install.sh | sed '1d;$d' | diff -u deploy/copan-agent-update.service -
 
       - name: build agent
         env:
@@ -241,7 +243,8 @@ jobs:
         run: |
           sudo deploy/install.sh --server https://monitor.example.com --enroll enroll_ci \
             --binary dist/copan-agent --groups www-data --no-start
-          sudo systemd-analyze verify /etc/systemd/system/copan-agent.service
+          sudo systemd-analyze verify /etc/systemd/system/copan-agent.service \
+            /etc/systemd/system/copan-agent-update.path /etc/systemd/system/copan-agent-update.service
 
       - name: sandbox exposure stays low
         run: |
@@ -266,3 +269,4 @@ jobs:
           sudo deploy/install.sh --uninstall --purge
           ! id copan
           test ! -e /usr/local/bin/copan-agent
+          test ! -e /etc/systemd/system/copan-agent-update.path

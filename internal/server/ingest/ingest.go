@@ -30,6 +30,7 @@ import (
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
 	"github.com/copanhq/copan/gen/copan/agent/v1/agentv1connect"
 	"github.com/copanhq/copan/internal/server/db"
+	"github.com/copanhq/copan/internal/server/rollout"
 	"github.com/copanhq/copan/internal/server/vulns"
 )
 
@@ -40,16 +41,17 @@ const maxClockSkew = 10 * time.Minute
 type Service struct {
 	agentv1connect.UnimplementedAgentServiceHandler
 
-	pool *pgxpool.Pool
-	log  *slog.Logger
-	now  func() time.Time
+	pool    *pgxpool.Pool
+	log     *slog.Logger
+	now     func() time.Time
+	rollout *rollout.Service
 }
 
 func New(pool *pgxpool.Pool, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{pool: pool, log: log, now: time.Now}
+	return &Service{pool: pool, log: log, now: time.Now, rollout: rollout.New(pool, log)}
 }
 
 // Register exchanges a one-time enrollment token for a long-lived server token.
@@ -170,7 +172,15 @@ func (s *Service) Report(ctx context.Context, req *agentv1.ReportRequest) (*agen
 	}
 	s.log.Debug("report", "server_id", srv.ID, "envelopes", len(accepted), "metrics", stats.metrics,
 		"hosts", stats.hosts, "inventories", stats.inventories, "app_health", stats.health, "duplicates", stats.dup)
-	return &agentv1.ReportResponse{AcceptedIds: accepted, ServerTime: timestamppb.New(now)}, nil
+	resp := &agentv1.ReportResponse{AcceptedIds: accepted, ServerTime: timestamppb.New(now)}
+	// Self-update: after the data is stored, so a rollout problem never
+	// costs the agent its report.
+	if u, err := s.rollout.Report(ctx, srv.ID, req.GetAgentVersion(), req.GetUpdateStatus()); err != nil {
+		s.log.Error("agent update rollout", "server_id", srv.ID, "err", err)
+	} else if u != nil {
+		resp.Instructions = &agentv1.Instructions{Update: u}
+	}
+	return resp, nil
 }
 
 func appendMetrics(rows []db.InsertMetricsParams, serverID int64, at time.Time, s *agentv1.MetricsSample) []db.InsertMetricsParams {

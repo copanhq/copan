@@ -24,6 +24,9 @@ CONF=$CONF_DIR/agent.yaml
 STATE_DIR=/var/lib/copan
 TOKEN=$STATE_DIR/token
 UNIT=/etc/systemd/system/copan-agent.service
+UPDATE_PATH_UNIT=/etc/systemd/system/copan-agent-update.path
+UPDATE_UNIT=/etc/systemd/system/copan-agent-update.service
+UPDATE_DIR=$STATE_DIR/update
 DROPIN_DIR=/etc/systemd/system/copan-agent.service.d
 USER_NAME=copan
 
@@ -79,9 +82,10 @@ systemd_running() { [ -d /run/systemd/system ]; }
 # ---------------------------------------------------------------- uninstall
 if [ "$uninstall" -eq 1 ]; then
 	if systemd_running; then
+		systemctl disable --now copan-agent-update.path 2>/dev/null || true
 		systemctl disable --now copan-agent.service 2>/dev/null || true
 	fi
-	rm -f "$UNIT" "$BIN"
+	rm -f "$UNIT" "$UPDATE_PATH_UNIT" "$UPDATE_UNIT" "$BIN" "$BIN.prev"
 	rm -rf "$DROPIN_DIR"
 	systemd_running && systemctl daemon-reload
 	if [ "$purge" -eq 1 ]; then
@@ -162,6 +166,8 @@ install -m 0755 -o root -g root "$tmp/copan-agent" "$BIN"
 
 install -d -m 0750 -o root -g "$USER_NAME" "$CONF_DIR"
 install -d -m 0700 -o "$USER_NAME" -g "$USER_NAME" "$STATE_DIR"
+# Self-update hand-over: the agent stages signed releases here, root installs them.
+install -d -m 0700 -o "$USER_NAME" -g "$USER_NAME" "$UPDATE_DIR"
 
 if [ ! -f "$CONF" ]; then
 	umask 027
@@ -277,6 +283,71 @@ WantedBy=multi-user.target
 UNIT
 chmod 0644 "$UNIT"
 
+# Self-update: when the agent has staged a verified release, root installs it
+# with the currently installed binary (docs/agent-updates.md).
+# Kept identical to deploy/copan-agent-update.{path,service} (CI checks it).
+cat >"$UPDATE_PATH_UNIT" <<'UPDATE_PATH'
+[Unit]
+Description=Çopan agent: install a staged self-update
+Documentation=https://github.com/copanhq/copan/blob/main/docs/agent-updates.md
+
+[Path]
+# The agent (user copan) writes this after downloading and verifying a
+# signed release; it can't replace its own binary, root does that.
+PathExists=/var/lib/copan/update/ready
+Unit=copan-agent-update.service
+
+[Install]
+WantedBy=paths.target
+UPDATE_PATH
+cat >"$UPDATE_UNIT" <<'UPDATE_UNIT'
+[Unit]
+Description=Çopan agent: install a staged self-update
+Documentation=https://github.com/copanhq/copan/blob/main/docs/agent-updates.md
+# Started by copan-agent-update.path; running it by hand is harmless
+# (nothing staged: it exits).
+
+[Service]
+Type=oneshot
+# The installed, root-owned binary verifies the release against the keys
+# compiled into it, swaps it in (keeping copan-agent.prev), restarts the
+# agent and rolls back if the new one doesn't report within 5 minutes.
+ExecStart=/usr/local/bin/copan-agent install-update
+# The 5 minute health wait, plus copying and restarts.
+TimeoutStartSec=10min
+
+# Root, but it only needs to write the binary's directory and the hand-over
+# directory, and to ask systemd to restart copan-agent over D-Bus.
+ProtectSystem=strict
+ReadWritePaths=/usr/local/bin -/var/lib/copan/update
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Root still needs DAC_OVERRIDE to read and clean up the copan user's 0700
+# directory; nothing else.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+UMask=0022
+UPDATE_UNIT
+chmod 0644 "$UPDATE_PATH_UNIT" "$UPDATE_UNIT"
+
 if ! systemd_running; then
 	log "installed $version; systemd is not running here, so the service was not started"
 	exit 0
@@ -284,11 +355,12 @@ fi
 systemctl daemon-reload
 
 if [ "$start" -eq 0 ]; then
-	log "installed $version; start with: systemctl enable --now copan-agent"
+	log "installed $version; start with: systemctl enable --now copan-agent copan-agent-update.path"
 	exit 0
 fi
 
 systemctl enable copan-agent.service >/dev/null 2>&1
+systemctl enable --now copan-agent-update.path >/dev/null 2>&1
 if [ "$upgrade" -eq 1 ]; then
 	systemctl restart copan-agent.service
 else

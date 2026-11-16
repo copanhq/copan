@@ -270,7 +270,10 @@ The token works once and expires in 1 hour. Useful options:
 | `--uninstall` | Remove the service and binary, keeping config and data |
 | `--uninstall --purge` | Also remove the config, data and `copan` user |
 
-To upgrade, run the same `curl … | sudo sh` without arguments.
+To upgrade, run the same `curl … | sudo sh` without arguments, or roll out a
+signed release to the whole fleet from **Settings → Agent updates**: agents
+verify it against keys compiled into them, a canary goes first, and a version
+that doesn't come up is rolled back. See [docs/agent-updates.md](docs/agent-updates.md).
 
 ### Agent configuration
 

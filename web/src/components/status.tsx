@@ -3,7 +3,7 @@
 
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import type { CheckStatus, EOLStatus, ServerStatus, WafMode } from "@/lib/types";
+import type { AgentUpdateStatus, CheckStatus, EOLStatus, RolloutPhase, ServerStatus, WafMode } from "@/lib/types";
 
 const tone = {
   good: "bg-ok/15 text-[#13744C] border-ok/30",
@@ -12,9 +12,9 @@ const tone = {
   muted: "bg-muted text-muted-foreground border-border",
 } as const;
 
-function Pill({ t, children, className }: { t: keyof typeof tone; children: React.ReactNode; className?: string }) {
+function Pill({ t, children, className, title, plain }: { t: keyof typeof tone; children: React.ReactNode; className?: string; title?: string; plain?: boolean }) {
   return (
-    <Badge variant="outline" className={cn("font-medium capitalize", tone[t], className)}>
+    <Badge variant="outline" className={cn("font-medium", !plain && "capitalize", tone[t], className)} title={title}>
       {children}
     </Badge>
   );
@@ -60,6 +60,32 @@ export function WafBadge({ mode }: { mode: WafMode | "" }) {
   const t = mode === "on" ? "good" : mode === "detection_only" ? "warn" : "muted";
   const text = { on: "on", detection_only: "detection only", off: "off" }[mode];
   return <Pill t={t}>{text}</Pill>;
+}
+
+/** The agent's self-update, when something is going on or went wrong; nothing when idle or done. */
+export function AgentUpdateBadge({ update }: { update: AgentUpdateStatus | null }) {
+  if (!update || update.state === "idle" || update.state === "installed") return null;
+  const t = update.state === "failed" || update.state === "rolled_back" ? "bad" : update.error ? "warn" : "muted";
+  const text = {
+    downloading: update.error ? `retrying ${update.version}` : `downloading ${update.version}`,
+    staged: `installing ${update.version}`,
+    failed: `update ${update.version} failed`,
+    rolled_back: `${update.version} rolled back`,
+  }[update.state];
+  return (
+    <Pill t={t} plain title={update.error || undefined}>
+      {text}
+    </Pill>
+  );
+}
+
+export function RolloutPhaseBadge({ phase }: { phase: RolloutPhase }) {
+  if (!phase) return <span className="text-muted-foreground">—</span>;
+  const t = phase === "done" ? "good" : phase === "failed" ? "bad" : phase === "updating" ? "warn" : "muted";
+  const text = { done: "done", manual: "manual (install.sh)", no_build: "no build for arch", failed: "failed", updating: "updating", waiting: "waiting" }[phase];
+  return <Pill t={t} plain>
+      {text}
+    </Pill>;
 }
 
 /** A thin bar for percentages, red above 85%. */

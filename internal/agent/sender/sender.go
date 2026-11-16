@@ -38,6 +38,10 @@ type Options struct {
 	// Instructions from the server (e.g. send_inventory_now) are offered here
 	// without blocking; nil discards them.
 	Instructions chan<- *agentv1.Instructions
+	// UpdateStatus, when set, is sent with every report (self-update progress).
+	UpdateStatus func() *agentv1.UpdateStatus
+	// Reported, when set, is called after every report the server accepted.
+	Reported func()
 
 	MaxBatch      int           // envelopes per request; default 200
 	MaxBatchBytes int64         // default 1 MiB (before gzip)
@@ -145,11 +149,15 @@ func (s *Sender) sendBatch(ctx context.Context) (int, error) {
 		return 0, err
 	}
 
-	resp, err := s.o.Client.Report(ctx, &agentv1.ReportRequest{
+	req := &agentv1.ReportRequest{
 		AgentVersion: s.o.Client.version,
 		MachineId:    s.o.MachineID,
 		Envelopes:    batch,
-	})
+	}
+	if s.o.UpdateStatus != nil {
+		req.UpdateStatus = s.o.UpdateStatus()
+	}
+	resp, err := s.o.Client.Report(ctx, req)
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeInvalidArgument {
 			return s.rejected(batch, err)
@@ -162,6 +170,9 @@ func (s *Sender) sendBatch(ctx context.Context) (int, error) {
 		s.o.Log.Error("ack failed; envelopes may be sent twice (the server dedupes)", "err", err)
 	}
 	s.checkDrift(resp)
+	if s.o.Reported != nil && len(accepted) > 0 {
+		s.o.Reported()
+	}
 	s.offer(resp.GetInstructions())
 
 	if s.isolating {

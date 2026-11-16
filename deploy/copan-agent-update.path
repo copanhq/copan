@@ -1,0 +1,12 @@
+[Unit]
+Description=Çopan agent: install a staged self-update
+Documentation=https://github.com/copanhq/copan/blob/main/docs/agent-updates.md
+
+[Path]
+# The agent (user copan) writes this after downloading and verifying a
+# signed release; it can't replace its own binary, root does that.
+PathExists=/var/lib/copan/update/ready
+Unit=copan-agent-update.service
+
+[Install]
+WantedBy=paths.target

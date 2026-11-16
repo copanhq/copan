@@ -48,6 +48,8 @@ var routeClasses = map[string]string{
 	"PATCH /checks/{id}/dns":       "admin",
 	"GET /channel-types":           "admin",
 	"GET /channels":                "admin",
+	"GET /agent-updates":           "admin",
+	"PUT /agent-updates/rollout":   "admin",
 	"POST /channels":               "admin",
 	"PATCH /channels/{id}":         "admin",
 	"POST /channels/{id}/test":     "admin",

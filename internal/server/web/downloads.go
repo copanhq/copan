@@ -11,7 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/copanhq/copan/deploy"
 )
@@ -19,6 +22,9 @@ import (
 // Only these names are ever served from the download dir: no path from the
 // URL reaches the filesystem otherwise.
 var downloadName = regexp.MustCompile(`^copan-agent-linux-(amd64|arm64)(\.sha256)?$`)
+
+// Release directories: a semantic version, which has no "/" and no "..".
+var versionDir = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 
 var started = time.Now()
 
@@ -29,16 +35,27 @@ func InstallScript(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "install.sh", started, bytes.NewReader(deploy.InstallScript))
 }
 
-// Downloads serves agent binaries and their .sha256 files from dir, e.g.
-// /download/copan-agent-linux-amd64. Put them there with your release process.
+// Downloads serves agent binaries and their .sha256 files from dir:
+// /download/copan-agent-linux-amd64 (latest, for install.sh) and, mounted at
+// /download/{version}/{file}, /download/0.2.0/copan-agent-linux-amd64 (the
+// release the self-update rollout offers). `copan-server release add` puts
+// them there.
 func Downloads(dir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := filepath.Base(r.URL.Path)
+		name := chi.URLParam(r, "file")
 		if !downloadName.MatchString(name) {
 			http.NotFound(w, r)
 			return
 		}
-		f, err := os.Open(filepath.Join(dir, name))
+		path := filepath.Join(dir, name)
+		if v := chi.URLParam(r, "version"); v != "" {
+			if !versionDir.MatchString(v) || strings.Contains(v, "..") {
+				http.NotFound(w, r)
+				return
+			}
+			path = filepath.Join(dir, v, name)
+		}
+		f, err := os.Open(path)
 		if err != nil {
 			http.NotFound(w, r)
 			return

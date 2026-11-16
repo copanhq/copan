@@ -22,6 +22,8 @@ export interface ServerSummary {
   /** ModSecurity-nginx connector loaded. */
   modsecurity: boolean;
   agent_version: string;
+  /** Self-update status; null when the agent can't update itself (old agent, or a build without release keys). */
+  update: AgentUpdateStatus | null;
   last_seen_at: string | null;
   status: ServerStatus;
   sites: number;
@@ -32,6 +34,31 @@ export interface ServerSummary {
   disk_pct: number | null;
   load: number | null;
   cores: number | null;
+}
+
+export type AgentUpdateState = "idle" | "downloading" | "staged" | "installed" | "failed" | "rolled_back";
+export interface AgentUpdateStatus {
+  state: AgentUpdateState;
+  /** The release the state is about; "" when idle. */
+  version: string;
+  error: string;
+  changed_at: string | null;
+}
+
+export type RolloutPhase = "" | "done" | "manual" | "no_build" | "failed" | "updating" | "waiting";
+export interface AgentUpdates {
+  releases: { version: string; arches: string[]; created_at: string }[];
+  rollout: {
+    target_version: string;
+    canary_server_id: number | null;
+    max_parallel: number;
+    paused: boolean;
+    /** Set when the rollout paused itself after a failure. */
+    pause_reason: string;
+    started_at: string | null;
+  };
+  servers: { id: number; name: string; agent_version: string; arch: string; last_seen_at: string | null; update: AgentUpdateStatus | null; phase: RolloutPhase }[];
+  counts: Partial<Record<RolloutPhase, number>>;
 }
 
 export type Severity = "critical" | "warning";

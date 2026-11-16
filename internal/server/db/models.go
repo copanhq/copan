@@ -11,6 +11,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AgentRelease struct {
+	Version   string    `json:"version"`
+	Arch      string    `json:"arch"`
+	Manifest  []byte    `json:"manifest"`
+	Signature []byte    `json:"signature"`
+	Sha256    string    `json:"sha256"`
+	Size      int64     `json:"size"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type AgentRollout struct {
+	ID             bool        `json:"id"`
+	TargetVersion  string      `json:"target_version"`
+	CanaryServerID pgtype.Int8 `json:"canary_server_id"`
+	MaxParallel    int32       `json:"max_parallel"`
+	Paused         bool        `json:"paused"`
+	PauseReason    string      `json:"pause_reason"`
+	StartedAt      *time.Time  `json:"started_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+}
+
 type Alert struct {
 	ID         int64       `json:"id"`
 	Rule       string      `json:"rule"`
@@ -178,18 +199,24 @@ type PackageVuln struct {
 }
 
 type Server struct {
-	ID                int64           `json:"id"`
-	Name              string          `json:"name"`
-	TokenHash         []byte          `json:"token_hash"`
-	MachineID         string          `json:"machine_id"`
-	Hostname          string          `json:"hostname"`
-	AgentVersion      string          `json:"agent_version"`
-	Host              json.RawMessage `json:"host"`
-	HostAt            *time.Time      `json:"host_at"`
-	InventoryWarnings []string        `json:"inventory_warnings"`
-	InventoryAt       *time.Time      `json:"inventory_at"`
-	LastSeenAt        *time.Time      `json:"last_seen_at"`
-	CreatedAt         time.Time       `json:"created_at"`
+	ID                   int64           `json:"id"`
+	Name                 string          `json:"name"`
+	TokenHash            []byte          `json:"token_hash"`
+	MachineID            string          `json:"machine_id"`
+	Hostname             string          `json:"hostname"`
+	AgentVersion         string          `json:"agent_version"`
+	Host                 json.RawMessage `json:"host"`
+	HostAt               *time.Time      `json:"host_at"`
+	InventoryWarnings    []string        `json:"inventory_warnings"`
+	InventoryAt          *time.Time      `json:"inventory_at"`
+	LastSeenAt           *time.Time      `json:"last_seen_at"`
+	CreatedAt            time.Time       `json:"created_at"`
+	UpdateState          string          `json:"update_state"`
+	UpdateVersion        string          `json:"update_version"`
+	UpdateError          string          `json:"update_error"`
+	UpdateChangedAt      *time.Time      `json:"update_changed_at"`
+	UpdateOfferedVersion string          `json:"update_offered_version"`
+	UpdateOfferedAt      *time.Time      `json:"update_offered_at"`
 }
 
 type Session struct {

@@ -91,6 +91,8 @@ func (a *API) Handler() http.Handler {
 			r.Patch("/channels/{id}", a.updateChannel)
 			r.Post("/channels/{id}/test", a.testChannel)
 			r.Delete("/channels/{id}", a.deleteChannel)
+			r.Get("/agent-updates", a.agentUpdates)
+			r.Put("/agent-updates/rollout", a.setRollout)
 			r.Get("/users", a.users)
 			r.Post("/users", a.addUser)
 			r.Patch("/users/{id}", a.updateUser)
