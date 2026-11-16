@@ -17,6 +17,10 @@ export interface ServerSummary {
   name: string;
   hostname: string;
   os: string;
+  /** "1.24.0", "openresty 1.25.3.1"; "" when unknown. */
+  nginx: string;
+  /** ModSecurity-nginx connector loaded. */
+  modsecurity: boolean;
   agent_version: string;
   last_seen_at: string | null;
   status: ServerStatus;
@@ -106,6 +110,15 @@ export interface SiteRow {
   high: number;
   vulns: number; // any severity, transitive included, dev excluded
   eol: EOLStatus | "";
+  waf: WafMode | "";
+}
+
+export type WafMode = "off" | "detection_only" | "on";
+/** protojson of the agent's ModSecurity message. */
+export interface ModSecurity {
+  mode?: "WAF_MODE_UNSPECIFIED" | "WAF_MODE_OFF" | "WAF_MODE_DETECTION_ONLY" | "WAF_MODE_ON";
+  crs?: boolean;
+  exceptions?: string[];
 }
 
 export interface Mount {
@@ -137,6 +150,7 @@ export interface Host {
   services?: Service[];
   rebootRequired?: boolean;
   rebootPackages?: string[];
+  nginx?: { product?: string; version?: string; modsecurity?: boolean };
   warnings?: string[];
 }
 
@@ -286,6 +300,7 @@ export interface SiteDetail {
     source?: string;
     nginxFiles?: string[];
     lockFiles?: string[];
+    modsecurity?: ModSecurity;
     warnings?: string[];
   };
   checks: Check[];

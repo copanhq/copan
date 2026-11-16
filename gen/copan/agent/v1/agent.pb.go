@@ -137,6 +137,61 @@ func (Source) EnumDescriptor() ([]byte, []int) {
 	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{1}
 }
 
+type WafMode int32
+
+const (
+	WafMode_WAF_MODE_UNSPECIFIED WafMode = 0
+	// `modsecurity off` (nginx's default), or `SecRuleEngine Off`.
+	WafMode_WAF_MODE_OFF WafMode = 1
+	// `SecRuleEngine DetectionOnly`: matches are logged, nothing is blocked.
+	WafMode_WAF_MODE_DETECTION_ONLY WafMode = 2
+	// `modsecurity on` and the rule engine enforces.
+	WafMode_WAF_MODE_ON WafMode = 3
+)
+
+// Enum value maps for WafMode.
+var (
+	WafMode_name = map[int32]string{
+		0: "WAF_MODE_UNSPECIFIED",
+		1: "WAF_MODE_OFF",
+		2: "WAF_MODE_DETECTION_ONLY",
+		3: "WAF_MODE_ON",
+	}
+	WafMode_value = map[string]int32{
+		"WAF_MODE_UNSPECIFIED":    0,
+		"WAF_MODE_OFF":            1,
+		"WAF_MODE_DETECTION_ONLY": 2,
+		"WAF_MODE_ON":             3,
+	}
+)
+
+func (x WafMode) Enum() *WafMode {
+	p := new(WafMode)
+	*p = x
+	return p
+}
+
+func (x WafMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WafMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_copan_agent_v1_agent_proto_enumTypes[2].Descriptor()
+}
+
+func (WafMode) Type() protoreflect.EnumType {
+	return &file_copan_agent_v1_agent_proto_enumTypes[2]
+}
+
+func (x WafMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WafMode.Descriptor instead.
+func (WafMode) EnumDescriptor() ([]byte, []int) {
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+}
+
 type BackendKind int32
 
 const (
@@ -173,11 +228,11 @@ func (x BackendKind) String() string {
 }
 
 func (BackendKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_copan_agent_v1_agent_proto_enumTypes[2].Descriptor()
+	return file_copan_agent_v1_agent_proto_enumTypes[3].Descriptor()
 }
 
 func (BackendKind) Type() protoreflect.EnumType {
-	return &file_copan_agent_v1_agent_proto_enumTypes[2]
+	return &file_copan_agent_v1_agent_proto_enumTypes[3]
 }
 
 func (x BackendKind) Number() protoreflect.EnumNumber {
@@ -186,7 +241,7 @@ func (x BackendKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use BackendKind.Descriptor instead.
 func (BackendKind) EnumDescriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{2}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{3}
 }
 
 type Ecosystem int32
@@ -225,11 +280,11 @@ func (x Ecosystem) String() string {
 }
 
 func (Ecosystem) Descriptor() protoreflect.EnumDescriptor {
-	return file_copan_agent_v1_agent_proto_enumTypes[3].Descriptor()
+	return file_copan_agent_v1_agent_proto_enumTypes[4].Descriptor()
 }
 
 func (Ecosystem) Type() protoreflect.EnumType {
-	return &file_copan_agent_v1_agent_proto_enumTypes[3]
+	return &file_copan_agent_v1_agent_proto_enumTypes[4]
 }
 
 func (x Ecosystem) Number() protoreflect.EnumNumber {
@@ -238,7 +293,7 @@ func (x Ecosystem) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Ecosystem.Descriptor instead.
 func (Ecosystem) EnumDescriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{3}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 type HealthStatus int32
@@ -284,11 +339,11 @@ func (x HealthStatus) String() string {
 }
 
 func (HealthStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_copan_agent_v1_agent_proto_enumTypes[4].Descriptor()
+	return file_copan_agent_v1_agent_proto_enumTypes[5].Descriptor()
 }
 
 func (HealthStatus) Type() protoreflect.EnumType {
-	return &file_copan_agent_v1_agent_proto_enumTypes[4]
+	return &file_copan_agent_v1_agent_proto_enumTypes[5]
 }
 
 func (x HealthStatus) Number() protoreflect.EnumNumber {
@@ -297,7 +352,7 @@ func (x HealthStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HealthStatus.Descriptor instead.
 func (HealthStatus) EnumDescriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 type ReportRequest struct {
@@ -862,8 +917,10 @@ type Host struct {
 	// Packages that requested the reboot (Debian/Ubuntu /run/reboot-required.pkgs).
 	RebootPackages []string `protobuf:"bytes,16,rep,name=reboot_packages,json=rebootPackages,proto3" json:"reboot_packages,omitempty"`
 	Warnings       []string `protobuf:"bytes,17,rep,name=warnings,proto3" json:"warnings,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Unset when the machine has neither an nginx binary nor /etc/nginx/nginx.conf.
+	Nginx         *Nginx `protobuf:"bytes,18,opt,name=nginx,proto3" json:"nginx,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Host) Reset() {
@@ -1015,6 +1072,77 @@ func (x *Host) GetWarnings() []string {
 	return nil
 }
 
+func (x *Host) GetNginx() *Nginx {
+	if x != nil {
+		return x.Nginx
+	}
+	return nil
+}
+
+type Nginx struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// From `nginx -V`: "nginx", "openresty", "angie". "" when the binary could not be run.
+	Product string `protobuf:"bytes,1,opt,name=product,proto3" json:"product,omitempty"`
+	// "1.24.0".
+	Version string `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// The ModSecurity-nginx connector is loaded: `load_module ...ngx_http_modsecurity_module.so`
+	// in the config, or compiled in (`--add-module=.../ModSecurity-nginx`).
+	Modsecurity   bool `protobuf:"varint,3,opt,name=modsecurity,proto3" json:"modsecurity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Nginx) Reset() {
+	*x = Nginx{}
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Nginx) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Nginx) ProtoMessage() {}
+
+func (x *Nginx) ProtoReflect() protoreflect.Message {
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Nginx.ProtoReflect.Descriptor instead.
+func (*Nginx) Descriptor() ([]byte, []int) {
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Nginx) GetProduct() string {
+	if x != nil {
+		return x.Product
+	}
+	return ""
+}
+
+func (x *Nginx) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *Nginx) GetModsecurity() bool {
+	if x != nil {
+		return x.Modsecurity
+	}
+	return false
+}
+
 // From /etc/os-release.
 type OperatingSystem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1032,7 +1160,7 @@ type OperatingSystem struct {
 
 func (x *OperatingSystem) Reset() {
 	*x = OperatingSystem{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1044,7 +1172,7 @@ func (x *OperatingSystem) String() string {
 func (*OperatingSystem) ProtoMessage() {}
 
 func (x *OperatingSystem) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1185,7 @@ func (x *OperatingSystem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperatingSystem.ProtoReflect.Descriptor instead.
 func (*OperatingSystem) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *OperatingSystem) GetId() string {
@@ -1101,7 +1229,7 @@ type CPU struct {
 
 func (x *CPU) Reset() {
 	*x = CPU{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1113,7 +1241,7 @@ func (x *CPU) String() string {
 func (*CPU) ProtoMessage() {}
 
 func (x *CPU) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1126,7 +1254,7 @@ func (x *CPU) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CPU.ProtoReflect.Descriptor instead.
 func (*CPU) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CPU) GetModel() string {
@@ -1163,7 +1291,7 @@ type Mount struct {
 
 func (x *Mount) Reset() {
 	*x = Mount{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1175,7 +1303,7 @@ func (x *Mount) String() string {
 func (*Mount) ProtoMessage() {}
 
 func (x *Mount) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1188,7 +1316,7 @@ func (x *Mount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Mount.ProtoReflect.Descriptor instead.
 func (*Mount) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Mount) GetPath() string {
@@ -1236,7 +1364,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1248,7 +1376,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1261,7 +1389,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Service) GetUnit() string {
@@ -1306,7 +1434,7 @@ type Inventory struct {
 
 func (x *Inventory) Reset() {
 	*x = Inventory{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1318,7 +1446,7 @@ func (x *Inventory) String() string {
 func (*Inventory) ProtoMessage() {}
 
 func (x *Inventory) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1331,7 +1459,7 @@ func (x *Inventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Inventory.ProtoReflect.Descriptor instead.
 func (*Inventory) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Inventory) GetSites() []*Site {
@@ -1371,15 +1499,17 @@ type Site struct {
 	LockFiles []string   `protobuf:"bytes,11,rep,name=lock_files,json=lockFiles,proto3" json:"lock_files,omitempty"`
 	Packages  []*Package `protobuf:"bytes,12,rep,name=packages,proto3" json:"packages,omitempty"`
 	// nginx files that define the site.
-	NginxFiles    []string `protobuf:"bytes,13,rep,name=nginx_files,json=nginxFiles,proto3" json:"nginx_files,omitempty"`
-	Warnings      []string `protobuf:"bytes,14,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	NginxFiles []string `protobuf:"bytes,13,rep,name=nginx_files,json=nginxFiles,proto3" json:"nginx_files,omitempty"`
+	Warnings   []string `protobuf:"bytes,14,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	// Unset for sites not served by nginx (agent.yaml only) and from older agents.
+	Modsecurity   *ModSecurity `protobuf:"bytes,15,opt,name=modsecurity,proto3" json:"modsecurity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Site) Reset() {
 	*x = Site{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1391,7 +1521,7 @@ func (x *Site) String() string {
 func (*Site) ProtoMessage() {}
 
 func (x *Site) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1404,7 +1534,7 @@ func (x *Site) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Site.ProtoReflect.Descriptor instead.
 func (*Site) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Site) GetDomains() []string {
@@ -1505,6 +1635,78 @@ func (x *Site) GetWarnings() []string {
 	return nil
 }
 
+func (x *Site) GetModsecurity() *ModSecurity {
+	if x != nil {
+		return x.Modsecurity
+	}
+	return nil
+}
+
+// ModSecurity is the WAF state of a site, from its nginx server blocks and
+// the ModSecurity rules files they load.
+type ModSecurity struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The server-level mode; with several server blocks, the weakest one.
+	Mode WafMode `protobuf:"varint,1,opt,name=mode,proto3,enum=copan.agent.v1.WafMode" json:"mode,omitempty"`
+	// The rules include the OWASP Core Rule Set. On without CRS blocks little.
+	Crs bool `protobuf:"varint,2,opt,name=crs,proto3" json:"crs,omitempty"`
+	// Locations whose mode differs from the server's: "location /api: off".
+	Exceptions    []string `protobuf:"bytes,3,rep,name=exceptions,proto3" json:"exceptions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ModSecurity) Reset() {
+	*x = ModSecurity{}
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModSecurity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModSecurity) ProtoMessage() {}
+
+func (x *ModSecurity) ProtoReflect() protoreflect.Message {
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModSecurity.ProtoReflect.Descriptor instead.
+func (*ModSecurity) Descriptor() ([]byte, []int) {
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ModSecurity) GetMode() WafMode {
+	if x != nil {
+		return x.Mode
+	}
+	return WafMode_WAF_MODE_UNSPECIFIED
+}
+
+func (x *ModSecurity) GetCrs() bool {
+	if x != nil {
+		return x.Crs
+	}
+	return false
+}
+
+func (x *ModSecurity) GetExceptions() []string {
+	if x != nil {
+		return x.Exceptions
+	}
+	return nil
+}
+
 // Where nginx sends requests.
 type Backend struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1517,7 +1719,7 @@ type Backend struct {
 
 func (x *Backend) Reset() {
 	*x = Backend{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1529,7 +1731,7 @@ func (x *Backend) String() string {
 func (*Backend) ProtoMessage() {}
 
 func (x *Backend) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1542,7 +1744,7 @@ func (x *Backend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Backend.ProtoReflect.Descriptor instead.
 func (*Backend) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Backend) GetKind() BackendKind {
@@ -1576,7 +1778,7 @@ type Package struct {
 
 func (x *Package) Reset() {
 	*x = Package{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1588,7 +1790,7 @@ func (x *Package) String() string {
 func (*Package) ProtoMessage() {}
 
 func (x *Package) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1601,7 +1803,7 @@ func (x *Package) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Package.ProtoReflect.Descriptor instead.
 func (*Package) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Package) GetEcosystem() Ecosystem {
@@ -1656,7 +1858,7 @@ type AppHealthSample struct {
 
 func (x *AppHealthSample) Reset() {
 	*x = AppHealthSample{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1668,7 +1870,7 @@ func (x *AppHealthSample) String() string {
 func (*AppHealthSample) ProtoMessage() {}
 
 func (x *AppHealthSample) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1681,7 +1883,7 @@ func (x *AppHealthSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppHealthSample.ProtoReflect.Descriptor instead.
 func (*AppHealthSample) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *AppHealthSample) GetSites() []*AppHealth {
@@ -1721,7 +1923,7 @@ type AppHealth struct {
 
 func (x *AppHealth) Reset() {
 	*x = AppHealth{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1733,7 +1935,7 @@ func (x *AppHealth) String() string {
 func (*AppHealth) ProtoMessage() {}
 
 func (x *AppHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1746,7 +1948,7 @@ func (x *AppHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppHealth.ProtoReflect.Descriptor instead.
 func (*AppHealth) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AppHealth) GetPath() string {
@@ -1859,7 +2061,7 @@ type HealthCheck struct {
 
 func (x *HealthCheck) Reset() {
 	*x = HealthCheck{}
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1871,7 +2073,7 @@ func (x *HealthCheck) String() string {
 func (*HealthCheck) ProtoMessage() {}
 
 func (x *HealthCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_copan_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_copan_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1884,7 +2086,7 @@ func (x *HealthCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthCheck.ProtoReflect.Descriptor instead.
 func (*HealthCheck) Descriptor() ([]byte, []int) {
-	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_copan_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *HealthCheck) GetName() string {
@@ -1956,7 +2158,7 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\x06Metric\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x14\n" +
-	"\x05value\x18\x03 \x01(\x01R\x05value\"\xe6\x04\n" +
+	"\x05value\x18\x03 \x01(\x01R\x05value\"\x93\x05\n" +
 	"\x04Host\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x1d\n" +
 	"\n" +
@@ -1977,7 +2179,12 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\bservices\x18\x0e \x03(\v2\x17.copan.agent.v1.ServiceR\bservices\x12'\n" +
 	"\x0freboot_required\x18\x0f \x01(\bR\x0erebootRequired\x12'\n" +
 	"\x0freboot_packages\x18\x10 \x03(\tR\x0erebootPackages\x12\x1a\n" +
-	"\bwarnings\x18\x11 \x03(\tR\bwarnings\"}\n" +
+	"\bwarnings\x18\x11 \x03(\tR\bwarnings\x12+\n" +
+	"\x05nginx\x18\x12 \x01(\v2\x15.copan.agent.v1.NginxR\x05nginx\"]\n" +
+	"\x05Nginx\x12\x18\n" +
+	"\aproduct\x18\x01 \x01(\tR\aproduct\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12 \n" +
+	"\vmodsecurity\x18\x03 \x01(\bR\vmodsecurity\"}\n" +
 	"\x0fOperatingSystem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -2001,7 +2208,7 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\brestarts\x18\x04 \x01(\rR\brestarts\"S\n" +
 	"\tInventory\x12*\n" +
 	"\x05sites\x18\x01 \x03(\v2\x14.copan.agent.v1.SiteR\x05sites\x12\x1a\n" +
-	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"\xd5\x04\n" +
+	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"\x94\x05\n" +
 	"\x04Site\x12\x18\n" +
 	"\adomains\x18\x01 \x03(\tR\adomains\x12\x1a\n" +
 	"\bpatterns\x18\x02 \x03(\tR\bpatterns\x12\x12\n" +
@@ -2020,10 +2227,17 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\bpackages\x18\f \x03(\v2\x17.copan.agent.v1.PackageR\bpackages\x12\x1f\n" +
 	"\vnginx_files\x18\r \x03(\tR\n" +
 	"nginxFiles\x12\x1a\n" +
-	"\bwarnings\x18\x0e \x03(\tR\bwarnings\x1a:\n" +
+	"\bwarnings\x18\x0e \x03(\tR\bwarnings\x12=\n" +
+	"\vmodsecurity\x18\x0f \x01(\v2\x1b.copan.agent.v1.ModSecurityR\vmodsecurity\x1a:\n" +
 	"\fRuntimeEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"N\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"l\n" +
+	"\vModSecurity\x12+\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x17.copan.agent.v1.WafModeR\x04mode\x12\x10\n" +
+	"\x03crs\x18\x02 \x01(\bR\x03crs\x12\x1e\n" +
+	"\n" +
+	"exceptions\x18\x03 \x03(\tR\n" +
+	"exceptions\"N\n" +
 	"\aBackend\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.copan.agent.v1.BackendKindR\x04kind\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\"\xae\x01\n" +
@@ -2075,7 +2289,12 @@ const file_copan_agent_v1_agent_proto_rawDesc = "" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fSOURCE_NGINX\x10\x01\x12\x11\n" +
 	"\rSOURCE_CONFIG\x10\x02\x12\x17\n" +
-	"\x13SOURCE_NGINX_CONFIG\x10\x03*u\n" +
+	"\x13SOURCE_NGINX_CONFIG\x10\x03*c\n" +
+	"\aWafMode\x12\x18\n" +
+	"\x14WAF_MODE_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fWAF_MODE_OFF\x10\x01\x12\x1b\n" +
+	"\x17WAF_MODE_DETECTION_ONLY\x10\x02\x12\x0f\n" +
+	"\vWAF_MODE_ON\x10\x03*u\n" +
 	"\vBackendKind\x12\x1c\n" +
 	"\x18BACKEND_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14BACKEND_KIND_FASTCGI\x10\x01\x12\x16\n" +
@@ -2110,74 +2329,80 @@ func file_copan_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_copan_agent_v1_agent_proto_rawDescData
 }
 
-var file_copan_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_copan_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_copan_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_copan_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_copan_agent_v1_agent_proto_goTypes = []any{
 	(Stack)(0),                    // 0: copan.agent.v1.Stack
 	(Source)(0),                   // 1: copan.agent.v1.Source
-	(BackendKind)(0),              // 2: copan.agent.v1.BackendKind
-	(Ecosystem)(0),                // 3: copan.agent.v1.Ecosystem
-	(HealthStatus)(0),             // 4: copan.agent.v1.HealthStatus
-	(*ReportRequest)(nil),         // 5: copan.agent.v1.ReportRequest
-	(*Envelope)(nil),              // 6: copan.agent.v1.Envelope
-	(*ReportResponse)(nil),        // 7: copan.agent.v1.ReportResponse
-	(*Instructions)(nil),          // 8: copan.agent.v1.Instructions
-	(*RegisterRequest)(nil),       // 9: copan.agent.v1.RegisterRequest
-	(*RegisterResponse)(nil),      // 10: copan.agent.v1.RegisterResponse
-	(*MetricsSample)(nil),         // 11: copan.agent.v1.MetricsSample
-	(*Metric)(nil),                // 12: copan.agent.v1.Metric
-	(*Host)(nil),                  // 13: copan.agent.v1.Host
-	(*OperatingSystem)(nil),       // 14: copan.agent.v1.OperatingSystem
-	(*CPU)(nil),                   // 15: copan.agent.v1.CPU
-	(*Mount)(nil),                 // 16: copan.agent.v1.Mount
-	(*Service)(nil),               // 17: copan.agent.v1.Service
-	(*Inventory)(nil),             // 18: copan.agent.v1.Inventory
-	(*Site)(nil),                  // 19: copan.agent.v1.Site
-	(*Backend)(nil),               // 20: copan.agent.v1.Backend
-	(*Package)(nil),               // 21: copan.agent.v1.Package
-	(*AppHealthSample)(nil),       // 22: copan.agent.v1.AppHealthSample
-	(*AppHealth)(nil),             // 23: copan.agent.v1.AppHealth
-	(*HealthCheck)(nil),           // 24: copan.agent.v1.HealthCheck
-	nil,                           // 25: copan.agent.v1.Site.RuntimeEntry
-	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
+	(WafMode)(0),                  // 2: copan.agent.v1.WafMode
+	(BackendKind)(0),              // 3: copan.agent.v1.BackendKind
+	(Ecosystem)(0),                // 4: copan.agent.v1.Ecosystem
+	(HealthStatus)(0),             // 5: copan.agent.v1.HealthStatus
+	(*ReportRequest)(nil),         // 6: copan.agent.v1.ReportRequest
+	(*Envelope)(nil),              // 7: copan.agent.v1.Envelope
+	(*ReportResponse)(nil),        // 8: copan.agent.v1.ReportResponse
+	(*Instructions)(nil),          // 9: copan.agent.v1.Instructions
+	(*RegisterRequest)(nil),       // 10: copan.agent.v1.RegisterRequest
+	(*RegisterResponse)(nil),      // 11: copan.agent.v1.RegisterResponse
+	(*MetricsSample)(nil),         // 12: copan.agent.v1.MetricsSample
+	(*Metric)(nil),                // 13: copan.agent.v1.Metric
+	(*Host)(nil),                  // 14: copan.agent.v1.Host
+	(*Nginx)(nil),                 // 15: copan.agent.v1.Nginx
+	(*OperatingSystem)(nil),       // 16: copan.agent.v1.OperatingSystem
+	(*CPU)(nil),                   // 17: copan.agent.v1.CPU
+	(*Mount)(nil),                 // 18: copan.agent.v1.Mount
+	(*Service)(nil),               // 19: copan.agent.v1.Service
+	(*Inventory)(nil),             // 20: copan.agent.v1.Inventory
+	(*Site)(nil),                  // 21: copan.agent.v1.Site
+	(*ModSecurity)(nil),           // 22: copan.agent.v1.ModSecurity
+	(*Backend)(nil),               // 23: copan.agent.v1.Backend
+	(*Package)(nil),               // 24: copan.agent.v1.Package
+	(*AppHealthSample)(nil),       // 25: copan.agent.v1.AppHealthSample
+	(*AppHealth)(nil),             // 26: copan.agent.v1.AppHealth
+	(*HealthCheck)(nil),           // 27: copan.agent.v1.HealthCheck
+	nil,                           // 28: copan.agent.v1.Site.RuntimeEntry
+	(*timestamppb.Timestamp)(nil), // 29: google.protobuf.Timestamp
 }
 var file_copan_agent_v1_agent_proto_depIdxs = []int32{
-	6,  // 0: copan.agent.v1.ReportRequest.envelopes:type_name -> copan.agent.v1.Envelope
-	26, // 1: copan.agent.v1.Envelope.collected_at:type_name -> google.protobuf.Timestamp
-	11, // 2: copan.agent.v1.Envelope.metrics:type_name -> copan.agent.v1.MetricsSample
-	13, // 3: copan.agent.v1.Envelope.host:type_name -> copan.agent.v1.Host
-	18, // 4: copan.agent.v1.Envelope.inventory:type_name -> copan.agent.v1.Inventory
-	22, // 5: copan.agent.v1.Envelope.app_health:type_name -> copan.agent.v1.AppHealthSample
-	26, // 6: copan.agent.v1.ReportResponse.server_time:type_name -> google.protobuf.Timestamp
-	8,  // 7: copan.agent.v1.ReportResponse.instructions:type_name -> copan.agent.v1.Instructions
-	12, // 8: copan.agent.v1.MetricsSample.metrics:type_name -> copan.agent.v1.Metric
-	14, // 9: copan.agent.v1.Host.os:type_name -> copan.agent.v1.OperatingSystem
-	26, // 10: copan.agent.v1.Host.boot_time:type_name -> google.protobuf.Timestamp
-	15, // 11: copan.agent.v1.Host.cpu:type_name -> copan.agent.v1.CPU
-	16, // 12: copan.agent.v1.Host.mounts:type_name -> copan.agent.v1.Mount
-	17, // 13: copan.agent.v1.Host.services:type_name -> copan.agent.v1.Service
-	19, // 14: copan.agent.v1.Inventory.sites:type_name -> copan.agent.v1.Site
-	0,  // 15: copan.agent.v1.Site.stack:type_name -> copan.agent.v1.Stack
-	25, // 16: copan.agent.v1.Site.runtime:type_name -> copan.agent.v1.Site.RuntimeEntry
-	20, // 17: copan.agent.v1.Site.backends:type_name -> copan.agent.v1.Backend
-	1,  // 18: copan.agent.v1.Site.source:type_name -> copan.agent.v1.Source
-	21, // 19: copan.agent.v1.Site.packages:type_name -> copan.agent.v1.Package
-	2,  // 20: copan.agent.v1.Backend.kind:type_name -> copan.agent.v1.BackendKind
-	3,  // 21: copan.agent.v1.Package.ecosystem:type_name -> copan.agent.v1.Ecosystem
-	23, // 22: copan.agent.v1.AppHealthSample.sites:type_name -> copan.agent.v1.AppHealth
-	4,  // 23: copan.agent.v1.AppHealth.status:type_name -> copan.agent.v1.HealthStatus
-	24, // 24: copan.agent.v1.AppHealth.checks:type_name -> copan.agent.v1.HealthCheck
-	26, // 25: copan.agent.v1.AppHealth.scheduler_last_run_at:type_name -> google.protobuf.Timestamp
-	4,  // 26: copan.agent.v1.HealthCheck.status:type_name -> copan.agent.v1.HealthStatus
-	9,  // 27: copan.agent.v1.AgentService.Register:input_type -> copan.agent.v1.RegisterRequest
-	5,  // 28: copan.agent.v1.AgentService.Report:input_type -> copan.agent.v1.ReportRequest
-	10, // 29: copan.agent.v1.AgentService.Register:output_type -> copan.agent.v1.RegisterResponse
-	7,  // 30: copan.agent.v1.AgentService.Report:output_type -> copan.agent.v1.ReportResponse
-	29, // [29:31] is the sub-list for method output_type
-	27, // [27:29] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	7,  // 0: copan.agent.v1.ReportRequest.envelopes:type_name -> copan.agent.v1.Envelope
+	29, // 1: copan.agent.v1.Envelope.collected_at:type_name -> google.protobuf.Timestamp
+	12, // 2: copan.agent.v1.Envelope.metrics:type_name -> copan.agent.v1.MetricsSample
+	14, // 3: copan.agent.v1.Envelope.host:type_name -> copan.agent.v1.Host
+	20, // 4: copan.agent.v1.Envelope.inventory:type_name -> copan.agent.v1.Inventory
+	25, // 5: copan.agent.v1.Envelope.app_health:type_name -> copan.agent.v1.AppHealthSample
+	29, // 6: copan.agent.v1.ReportResponse.server_time:type_name -> google.protobuf.Timestamp
+	9,  // 7: copan.agent.v1.ReportResponse.instructions:type_name -> copan.agent.v1.Instructions
+	13, // 8: copan.agent.v1.MetricsSample.metrics:type_name -> copan.agent.v1.Metric
+	16, // 9: copan.agent.v1.Host.os:type_name -> copan.agent.v1.OperatingSystem
+	29, // 10: copan.agent.v1.Host.boot_time:type_name -> google.protobuf.Timestamp
+	17, // 11: copan.agent.v1.Host.cpu:type_name -> copan.agent.v1.CPU
+	18, // 12: copan.agent.v1.Host.mounts:type_name -> copan.agent.v1.Mount
+	19, // 13: copan.agent.v1.Host.services:type_name -> copan.agent.v1.Service
+	15, // 14: copan.agent.v1.Host.nginx:type_name -> copan.agent.v1.Nginx
+	21, // 15: copan.agent.v1.Inventory.sites:type_name -> copan.agent.v1.Site
+	0,  // 16: copan.agent.v1.Site.stack:type_name -> copan.agent.v1.Stack
+	28, // 17: copan.agent.v1.Site.runtime:type_name -> copan.agent.v1.Site.RuntimeEntry
+	23, // 18: copan.agent.v1.Site.backends:type_name -> copan.agent.v1.Backend
+	1,  // 19: copan.agent.v1.Site.source:type_name -> copan.agent.v1.Source
+	24, // 20: copan.agent.v1.Site.packages:type_name -> copan.agent.v1.Package
+	22, // 21: copan.agent.v1.Site.modsecurity:type_name -> copan.agent.v1.ModSecurity
+	2,  // 22: copan.agent.v1.ModSecurity.mode:type_name -> copan.agent.v1.WafMode
+	3,  // 23: copan.agent.v1.Backend.kind:type_name -> copan.agent.v1.BackendKind
+	4,  // 24: copan.agent.v1.Package.ecosystem:type_name -> copan.agent.v1.Ecosystem
+	26, // 25: copan.agent.v1.AppHealthSample.sites:type_name -> copan.agent.v1.AppHealth
+	5,  // 26: copan.agent.v1.AppHealth.status:type_name -> copan.agent.v1.HealthStatus
+	27, // 27: copan.agent.v1.AppHealth.checks:type_name -> copan.agent.v1.HealthCheck
+	29, // 28: copan.agent.v1.AppHealth.scheduler_last_run_at:type_name -> google.protobuf.Timestamp
+	5,  // 29: copan.agent.v1.HealthCheck.status:type_name -> copan.agent.v1.HealthStatus
+	10, // 30: copan.agent.v1.AgentService.Register:input_type -> copan.agent.v1.RegisterRequest
+	6,  // 31: copan.agent.v1.AgentService.Report:input_type -> copan.agent.v1.ReportRequest
+	11, // 32: copan.agent.v1.AgentService.Register:output_type -> copan.agent.v1.RegisterResponse
+	8,  // 33: copan.agent.v1.AgentService.Report:output_type -> copan.agent.v1.ReportResponse
+	32, // [32:34] is the sub-list for method output_type
+	30, // [30:32] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_copan_agent_v1_agent_proto_init() }
@@ -2191,14 +2416,14 @@ func file_copan_agent_v1_agent_proto_init() {
 		(*Envelope_Inventory)(nil),
 		(*Envelope_AppHealth)(nil),
 	}
-	file_copan_agent_v1_agent_proto_msgTypes[18].OneofWrappers = []any{}
+	file_copan_agent_v1_agent_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_copan_agent_v1_agent_proto_rawDesc), len(file_copan_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   21,
+			NumEnums:      6,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -5,6 +5,9 @@
 SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
        (s.token_hash IS NOT NULL)::boolean AS enrolled,
        coalesce(s.host->'os'->>'prettyName', '')::text AS os,
+       coalesce(s.host->'nginx'->>'product', '')::text AS nginx_product,
+       coalesce(s.host->'nginx'->>'version', '')::text AS nginx_version,
+       coalesce((s.host->'nginx'->>'modsecurity')::boolean, false)::boolean AS modsecurity,
        (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL
           AND (@all_sites::boolean OR x.id = ANY (@site_ids::bigint[])))::int AS sites,
        (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical'

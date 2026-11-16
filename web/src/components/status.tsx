@@ -3,7 +3,7 @@
 
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import type { CheckStatus, EOLStatus, ServerStatus } from "@/lib/types";
+import type { CheckStatus, EOLStatus, ServerStatus, WafMode } from "@/lib/types";
 
 const tone = {
   good: "bg-ok/15 text-[#13744C] border-ok/30",
@@ -51,6 +51,14 @@ export function EOLBadge({ status }: { status: EOLStatus | "" }) {
   if (!status) return <span className="text-muted-foreground">—</span>;
   const t = status === "eol" ? "bad" : status === "soon" ? "warn" : status === "supported" ? "good" : "muted";
   const text = { eol: "end of life", soon: "ends soon", supported: "supported", unknown: "unknown" }[status];
+  return <Pill t={t}>{text}</Pill>;
+}
+
+/** ModSecurity mode. Off is the norm for most sites, so it stays muted; DetectionOnly blocks nothing. */
+export function WafBadge({ mode }: { mode: WafMode | "" }) {
+  if (!mode) return <span className="text-muted-foreground">—</span>;
+  const t = mode === "on" ? "good" : mode === "detection_only" ? "warn" : "muted";
+  const text = { on: "on", detection_only: "detection only", off: "off" }[mode];
   return <Pill t={t}>{text}</Pill>;
 }
 

@@ -29,6 +29,8 @@ type serverSummary struct {
 	Name         string     `json:"name"`
 	Hostname     string     `json:"hostname"`
 	OS           string     `json:"os"`
+	Nginx        string     `json:"nginx"`       // "1.24.0", "openresty 1.25.3.1"; "" unknown
+	ModSecurity  bool       `json:"modsecurity"` // connector loaded
 	AgentVersion string     `json:"agent_version"`
 	LastSeenAt   *time.Time `json:"last_seen_at"`
 	Status       string     `json:"status"` // online | silent | pending (not enrolled yet)
@@ -81,6 +83,7 @@ func (a *API) serverSummaries(r *http.Request, v view) ([]serverSummary, error) 
 		}
 		out = append(out, serverSummary{
 			ID: s.ID, Name: s.Name, Hostname: s.Hostname, OS: s.Os, AgentVersion: s.AgentVersion,
+			Nginx: nginxLabel(s.NginxProduct, s.NginxVersion), ModSecurity: s.Modsecurity,
 			LastSeenAt: s.LastSeenAt, Status: st, Sites: s.Sites, Critical: s.Critical, Warning: s.Warning,
 			CPU: get(s.ID, "cpu.usage_pct"), Mem: get(s.ID, "mem.used_pct"), Disk: get(s.ID, "disk.used_pct"),
 			Load: get(s.ID, "load.1"), Cores: get(s.ID, "cpu.cores"),
@@ -379,6 +382,32 @@ type siteRow struct {
 	High             int               `json:"high"`
 	Vulns            int               `json:"vulns"` // any severity, transitive included, dev excluded
 	EOL              string            `json:"eol"`   // worst EOL status of runtime/framework
+	WAF              string            `json:"waf"`   // ModSecurity: off | detection_only | on; "" unknown (sites list only)
+}
+
+func nginxLabel(product, version string) string {
+	if version == "" || product == "" || product == "nginx" {
+		return version
+	}
+	return product + " " + version
+}
+
+// wafMode reads the ModSecurity mode from a site's stored detail (protojson
+// of the agent's Site): "WAF_MODE_DETECTION_ONLY" → "detection_only".
+func wafMode(detail []byte) string {
+	var d struct {
+		ModSecurity struct {
+			Mode string `json:"mode"`
+		} `json:"modsecurity"`
+	}
+	if json.Unmarshal(detail, &d) != nil {
+		return ""
+	}
+	m := strings.ToLower(strings.TrimPrefix(d.ModSecurity.Mode, "WAF_MODE_"))
+	if m == "unspecified" {
+		return ""
+	}
+	return m
 }
 
 func siteRowFrom(id int64, domains []string, path, stack, fw string, runtime json.RawMessage, serverID int64, serverName string, seen time.Time) siteRow {
@@ -446,6 +475,7 @@ func (a *API) sites(w http.ResponseWriter, r *http.Request) {
 		}
 		row.Critical, row.High, row.Vulns = crit[s.ID], high[s.ID], total[s.ID]
 		row.EOL = worstEOL(eolBySite[s.ID])
+		row.WAF = wafMode(s.Detail)
 		out = append(out, row)
 	}
 	writeJSON(w, http.StatusOK, out)

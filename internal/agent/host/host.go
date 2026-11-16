@@ -53,6 +53,7 @@ type Host struct {
 	Services       []Service `json:"services"`
 	RebootRequired bool      `json:"reboot_required"`
 	RebootPackages []string  `json:"reboot_packages,omitempty"` // what asked for the reboot (Debian/Ubuntu)
+	Nginx          *Nginx    `json:"nginx,omitempty"`           // nil: no nginx binary or config
 	Warnings       []string  `json:"warnings"`
 }
 
@@ -113,7 +114,8 @@ type Collector struct {
 	live   bool
 	watch  []string
 	ignore []string
-	run    Runner
+	run    Runner // stdout
+	runAll Runner // stdout and stderr: nginx -V prints to stderr
 }
 
 // New returns a collector reading identity files from fsys.
@@ -124,6 +126,7 @@ func New(fsys fs.FS, opts Options) *Collector {
 		watch:  slices.Concat(DefaultServices, opts.Watch),
 		ignore: slices.Clone(opts.Ignore),
 		run:    execRunner,
+		runAll: execCombined,
 	}
 }
 
@@ -139,6 +142,7 @@ func (c *Collector) Collect(ctx context.Context) (any, error) { return c.Host(ct
 func (c *Collector) Host(ctx context.Context) (Host, error) {
 	h := Host{Addrs: []string{}, Mounts: []Mount{}, Services: []Service{}, Warnings: []string{}}
 	c.readFiles(&h)
+	c.readNginx(ctx, &h)
 	if c.live {
 		c.readSystem(ctx, &h)
 		c.readServices(ctx, &h)
@@ -424,6 +428,21 @@ func execRunner(ctx context.Context, name string, args ...string) ([]byte, error
 	out, err := cmd.Output()
 	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return nil, fmt.Errorf("%w: %s", err, msg)
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+func execCombined(ctx context.Context, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if msg := firstLine(out); msg != "" {
 			return nil, fmt.Errorf("%w: %s", err, msg)
 		}
 		return nil, err

@@ -12,7 +12,7 @@ import { DNSCard } from "@/components/dns";
 import { UpdateBadge, Upgrade } from "@/components/update";
 import { VulnHistoryCard } from "@/components/vulnhistory";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
-import { CheckBadge, EOLBadge, SeverityBadge } from "@/components/status";
+import { CheckBadge, EOLBadge, SeverityBadge, WafBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago, date, dateTime, runtimeLabel, stackLabel } from "@/lib/format";
+import { ago, date, dateTime, runtimeLabel, stackLabel, wafMode } from "@/lib/format";
 import type { Check, CheckRuns, SiteDetail, SiteRow } from "@/lib/types";
 
 export function SitesPage() {
@@ -57,6 +57,7 @@ export function SitesPage() {
                   <TableHead>SSL</TableHead>
                   <TableHead>Vulnerabilities</TableHead>
                   <TableHead>Support</TableHead>
+                  <TableHead>WAF</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -87,6 +88,9 @@ export function SitesPage() {
                     </TableCell>
                     <TableCell>
                       <EOLBadge status={s.eol} />
+                    </TableCell>
+                    <TableCell>
+                      <WafBadge mode={s.waf} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -396,6 +400,22 @@ export function SitePage() {
                 </div>
               )) ?? "—"}
             </div>
+            {detail.modsecurity && (
+              <div>
+                <div className="text-xs text-muted-foreground">ModSecurity</div>
+                <div className="flex items-center gap-2">
+                  <WafBadge mode={wafMode(detail.modsecurity.mode)} />
+                  {wafMode(detail.modsecurity.mode) !== "off" && (
+                    <span className={detail.modsecurity.crs ? "text-muted-foreground" : "text-warn"}>{detail.modsecurity.crs ? "OWASP CRS" : "no OWASP CRS"}</span>
+                  )}
+                </div>
+                {detail.modsecurity.exceptions?.map((e) => (
+                  <div key={e} className="font-mono text-xs text-muted-foreground">
+                    {e}
+                  </div>
+                ))}
+              </div>
+            )}
             <div>
               <div className="text-xs text-muted-foreground">Last inventory</div>
               {dateTime(s.seen_at)}

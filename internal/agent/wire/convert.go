@@ -66,6 +66,9 @@ func Host(h host.Host) *agentv1.Host {
 	for i, s := range h.Services {
 		out.Services[i] = &agentv1.Service{Unit: s.Unit, Active: s.Active, Sub: s.Sub, Restarts: u32(s.Restarts)}
 	}
+	if n := h.Nginx; n != nil {
+		out.Nginx = &agentv1.Nginx{Product: n.Product, Version: n.Version, Modsecurity: n.ModSecurity}
+	}
 	return out
 }
 
@@ -99,6 +102,9 @@ func site(s discover.Site) *agentv1.Site {
 	}
 	for i, b := range s.Backends {
 		out.Backends[i] = &agentv1.Backend{Kind: BackendKind(b.Kind), Addr: b.Addr}
+	}
+	if m := s.ModSecurity; m != nil {
+		out.Modsecurity = &agentv1.ModSecurity{Mode: WafMode(m.Mode), Crs: m.CRS, Exceptions: m.Exceptions}
 	}
 	for i, p := range s.Packages {
 		out.Packages[i] = &agentv1.Package{
@@ -138,6 +144,12 @@ var backendKinds = map[string]agentv1.BackendKind{
 	"uwsgi":   agentv1.BackendKind_BACKEND_KIND_UWSGI,
 }
 
+var wafModes = map[string]agentv1.WafMode{
+	discover.WafOff:           agentv1.WafMode_WAF_MODE_OFF,
+	discover.WafDetectionOnly: agentv1.WafMode_WAF_MODE_DETECTION_ONLY,
+	discover.WafOn:            agentv1.WafMode_WAF_MODE_ON,
+}
+
 var ecosystems = map[lockfile.Ecosystem]agentv1.Ecosystem{
 	lockfile.Composer: agentv1.Ecosystem_ECOSYSTEM_COMPOSER,
 	lockfile.NPM:      agentv1.Ecosystem_ECOSYSTEM_NPM,
@@ -148,6 +160,7 @@ func Stack(s config.Stack) agentv1.Stack               { return stacks[s] }
 func Source(s string) agentv1.Source                   { return sources[s] }
 func BackendKind(k string) agentv1.BackendKind         { return backendKinds[k] }
 func Ecosystem(e lockfile.Ecosystem) agentv1.Ecosystem { return ecosystems[e] }
+func WafMode(m string) agentv1.WafMode                 { return wafModes[m] }
 
 // ---- helpers ----
 

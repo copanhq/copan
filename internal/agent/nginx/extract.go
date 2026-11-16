@@ -35,6 +35,29 @@ type Server struct {
 	Redirect string    `json:"redirect,omitempty"` // server-level return 301|302|307|308 <url>, or return <url>
 	File     string    `json:"file"`
 	Line     int       `json:"line"`
+
+	// ModSecurity is the connector config in effect for the server block,
+	// http-level settings included. ModSecLocations are the locations that set
+	// their own (nested locations inherit from the enclosing one).
+	ModSecurity     ModSecurity   `json:"modsecurity,omitzero"`
+	ModSecLocations []ModSecurity `json:"modsecurity_locations,omitempty"`
+}
+
+// ModSecurity is the ModSecurity-nginx connector configuration at one level.
+// nginx merges it after reading the whole block, so a directive written below
+// a location still applies to that location.
+type ModSecurity struct {
+	On       bool          `json:"on,omitempty"`       // `modsecurity on`; nginx's default is off
+	Rules    []ModSecRules `json:"rules,omitempty"`    // inherited first, in config order
+	Location string        `json:"location,omitempty"` // only in Server.ModSecLocations
+}
+
+// ModSecRules is one modsecurity_rules_file, modsecurity_rules or
+// modsecurity_rules_remote directive. Exactly one field is set.
+type ModSecRules struct {
+	File   string `json:"file,omitempty"`   // as written; relative paths are under the nginx prefix
+	Inline string `json:"inline,omitempty"` // rule text
+	Remote string `json:"remote,omitempty"` // URL; contents unknown to the agent
 }
 
 // HasContent reports whether the server serves files or passes requests on.
@@ -90,13 +113,51 @@ func Extract(dirs []*Directive) (Config, []Warning) {
 		}
 	}
 	for _, h := range https {
+		ms, _ := e.modsec(ModSecurity{}, h.Block)
 		for _, d := range h.Block {
 			if d.Name == "server" && d.IsBlock() {
-				e.cfg.Servers = append(e.cfg.Servers, e.server(d))
+				e.cfg.Servers = append(e.cfg.Servers, e.server(d, ms))
 			}
 		}
 	}
 	return e.cfg, e.warnings
+}
+
+// modsec applies a block's own ModSecurity directives to the inherited
+// config. own reports whether the block has any. The directives are allowed
+// in http, server and location only, so nested if/limit_except are not read.
+func (e *extractor) modsec(parent ModSecurity, block []*Directive) (ms ModSecurity, own bool) {
+	ms = ModSecurity{On: parent.On, Rules: slices.Clone(parent.Rules)}
+	for _, d := range block {
+		switch d.Name {
+		case "modsecurity":
+			if len(d.Args) != 1 || (d.Args[0] != "on" && d.Args[0] != "off") {
+				e.warn(d, "modsecurity: expected on or off")
+				continue
+			}
+			ms.On, own = d.Args[0] == "on", true
+		case "modsecurity_rules_file", "modsecurity_rules", "modsecurity_rules_remote":
+			want := 1
+			if d.Name == "modsecurity_rules_remote" {
+				want = 2 // key url
+			}
+			if len(d.Args) != want {
+				e.warn(d, "%s: expected %d argument(s), got %d", d.Name, want, len(d.Args))
+				continue
+			}
+			var r ModSecRules
+			switch d.Name {
+			case "modsecurity_rules_file":
+				r.File = d.Args[0]
+			case "modsecurity_rules":
+				r.Inline = d.Args[0]
+			default:
+				r.Remote = d.Args[1]
+			}
+			ms.Rules, own = append(ms.Rules, r), true
+		}
+	}
+	return ms, own
 }
 
 type extractor struct {
@@ -126,7 +187,7 @@ func (e *extractor) upstream(d *Directive) {
 	e.cfg.Upstreams[name] = u
 }
 
-func (e *extractor) server(d *Directive) Server {
+func (e *extractor) server(d *Directive, httpMS ModSecurity) Server {
 	s := Server{
 		Names:    []string{},
 		Listens:  []Listen{},
@@ -135,7 +196,8 @@ func (e *extractor) server(d *Directive) Server {
 		File:     d.File,
 		Line:     d.Line,
 	}
-	e.walk(&s, d.Block, "", true)
+	s.ModSecurity, _ = e.modsec(httpMS, d.Block)
+	e.walk(&s, d.Block, "", true, s.ModSecurity)
 	if len(s.Listens) == 0 {
 		s.Listens = append(s.Listens, Listen{Addr: "*:80", Port: 80}) // nginx default
 	}
@@ -144,7 +206,7 @@ func (e *extractor) server(d *Directive) Server {
 
 // walk visits a server body. top is true only for the server's own directives;
 // nested blocks (location, if, limit_except) contribute paths and backends only.
-func (e *extractor) walk(s *Server, dirs []*Directive, loc string, top bool) {
+func (e *extractor) walk(s *Server, dirs []*Directive, loc string, top bool, ms ModSecurity) {
 	for _, d := range dirs {
 		switch d.Name {
 		case "server_name":
@@ -172,11 +234,17 @@ func (e *extractor) walk(s *Server, dirs []*Directive, loc string, top bool) {
 			e.backend(s, d, loc)
 		case "location":
 			if d.IsBlock() {
-				e.walk(s, d.Block, strings.Join(d.Args, " "), false)
+				l := strings.Join(d.Args, " ")
+				lms, own := e.modsec(ms, d.Block)
+				if own {
+					lms.Location = l
+					s.ModSecLocations = append(s.ModSecLocations, lms)
+				}
+				e.walk(s, d.Block, l, false, lms)
 			}
 		default:
 			if d.IsBlock() { // if, limit_except
-				e.walk(s, d.Block, loc, false)
+				e.walk(s, d.Block, loc, false, ms)
 			}
 		}
 	}

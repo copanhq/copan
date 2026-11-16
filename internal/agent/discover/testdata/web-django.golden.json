@@ -20,6 +20,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/api.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": [
         "no laravel/django/nextjs markers within 3 levels above alias /var/www/api/static/",
         "application path unknown: add a sites[] entry with domain and path to agent.yaml"
@@ -44,6 +47,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/docs.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     },
     {
@@ -65,6 +71,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/portal.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     }
   ],

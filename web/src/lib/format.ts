@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Shyhyyev Shyhy
 
+import type { WafMode } from "@/lib/types";
+
 export function pct(v: number | null | undefined, digits = 0): string {
   return v == null ? "—" : `${v.toFixed(digits)}%`;
 }
@@ -70,4 +72,10 @@ export function runtimeLabel(rt: Record<string, string> | null | undefined): str
   return Object.entries(rt)
     .map(([k, v]) => `${names[k] ?? k} ${v}`)
     .join(", ");
+}
+
+/** protojson WAF_MODE_* → the API's short form. */
+export function wafMode(m?: string): WafMode | "" {
+  const v = (m ?? "").replace(/^WAF_MODE_/, "").toLowerCase();
+  return v === "on" || v === "off" || v === "detection_only" ? v : "";
 }

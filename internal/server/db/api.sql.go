@@ -663,6 +663,9 @@ const serversOverview = `-- name: ServersOverview :many
 SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
        (s.token_hash IS NOT NULL)::boolean AS enrolled,
        coalesce(s.host->'os'->>'prettyName', '')::text AS os,
+       coalesce(s.host->'nginx'->>'product', '')::text AS nginx_product,
+       coalesce(s.host->'nginx'->>'version', '')::text AS nginx_version,
+       coalesce((s.host->'nginx'->>'modsecurity')::boolean, false)::boolean AS modsecurity,
        (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL
           AND ($1::boolean OR x.id = ANY ($2::bigint[])))::int AS sites,
        (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical'
@@ -690,6 +693,9 @@ type ServersOverviewRow struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	Enrolled     bool       `json:"enrolled"`
 	Os           string     `json:"os"`
+	NginxProduct string     `json:"nginx_product"`
+	NginxVersion string     `json:"nginx_version"`
+	Modsecurity  bool       `json:"modsecurity"`
 	Sites        int32      `json:"sites"`
 	Critical     int32      `json:"critical"`
 	Warning      int32      `json:"warning"`
@@ -720,6 +726,9 @@ func (q *Queries) ServersOverview(ctx context.Context, arg ServersOverviewParams
 			&i.CreatedAt,
 			&i.Enrolled,
 			&i.Os,
+			&i.NginxProduct,
+			&i.NginxVersion,
+			&i.Modsecurity,
 			&i.Sites,
 			&i.Critical,
 			&i.Warning,

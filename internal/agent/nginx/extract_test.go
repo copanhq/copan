@@ -259,6 +259,58 @@ func TestExtractUpstreamRedefined(t *testing.T) {
 	}
 }
 
+func TestExtractModSecurity(t *testing.T) {
+	cfg, warns := extractHTTP(t, `
+modsecurity_rules_file /etc/nginx/modsec/main.conf;
+server {
+    server_name on.example.com;
+    location /api/ {
+        modsecurity off;
+        location /api/upload { modsecurity_rules 'SecRuleEngine DetectionOnly'; }
+    }
+    location /static/ { root /var/www/static; }
+    modsecurity on; # below the locations: still inherited by them
+}
+server {
+    server_name off.example.com;
+    modsecurity_rules_remote key https://rules.example.com/r.conf;
+}
+server {
+    server_name bad.example.com;
+    modsecurity yes;
+}`)
+	if !slices.Equal(warns, []string{"modsecurity: expected on or off"}) {
+		t.Errorf("warnings = %q", warns)
+	}
+	main := ModSecRules{File: "/etc/nginx/modsec/main.conf"}
+
+	on := cfg.Servers[0]
+	if !on.ModSecurity.On || !slices.Equal(on.ModSecurity.Rules, []ModSecRules{main}) {
+		t.Errorf("on.example.com = %+v", on.ModSecurity)
+	}
+	want := []ModSecurity{
+		{On: false, Rules: []ModSecRules{main}, Location: "/api/"},
+		{On: false, Rules: []ModSecRules{main, {Inline: "SecRuleEngine DetectionOnly"}}, Location: "/api/upload"},
+	}
+	if len(on.ModSecLocations) != len(want) {
+		t.Fatalf("locations = %+v", on.ModSecLocations)
+	}
+	for i, w := range want {
+		g := on.ModSecLocations[i]
+		if g.On != w.On || g.Location != w.Location || !slices.Equal(g.Rules, w.Rules) {
+			t.Errorf("location %d = %+v, want %+v", i, g, w)
+		}
+	}
+
+	off := cfg.Servers[1].ModSecurity
+	if off.On || !slices.Equal(off.Rules, []ModSecRules{main, {Remote: "https://rules.example.com/r.conf"}}) {
+		t.Errorf("off.example.com = %+v", off)
+	}
+	if len(cfg.Servers[0].ModSecurity.Rules) != 1 {
+		t.Error("a server's rules leaked into the http-level rules shared with others")
+	}
+}
+
 // TestExtractGolden pins the full output for every fixture host. After an
 // intentional change: go test ./internal/agent/nginx -run Golden -update
 // and review the diff against ../testdata/README.md.

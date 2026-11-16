@@ -16,6 +16,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/app.example.com"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     },
     {
@@ -28,6 +31,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/example.com"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     },
     {
@@ -47,6 +53,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/landing.example.com"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": [
         "application path unknown: add a sites[] entry with domain and path to agent.yaml"
       ]

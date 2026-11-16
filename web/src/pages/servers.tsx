@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { ago, bytes, date, rate, runtimeLabel, stackLabel } from "@/lib/format";
-import type { MetricSeries, ServerDetail, ServerSummary } from "@/lib/types";
+import type { Host, MetricSeries, ServerDetail, ServerSummary } from "@/lib/types";
 
 export function ServersPage() {
   const q = useQuery({ queryKey: ["servers"], queryFn: () => api.get<ServerSummary[]>("/servers"), refetchInterval: 30_000 });
@@ -38,6 +38,7 @@ export function ServersPage() {
                   <TableHead>Name</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>OS</TableHead>
+                  <TableHead>nginx</TableHead>
                   <TableHead>CPU</TableHead>
                   <TableHead>Memory</TableHead>
                   <TableHead>Disk</TableHead>
@@ -60,6 +61,14 @@ export function ServersPage() {
                       <ServerStatusBadge status={s.status} />
                     </TableCell>
                     <TableCell className="text-muted-foreground">{s.os || "—"}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {s.nginx || "—"}
+                      {s.modsecurity && (
+                        <Badge variant="outline" className="ml-2">
+                          ModSecurity
+                        </Badge>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <Meter value={s.cpu_pct} />
                     </TableCell>
@@ -87,6 +96,12 @@ export function ServersPage() {
 }
 
 const chartMetrics = ["cpu.usage_pct", "cpu.iowait_pct", "cpu.steal_pct", "load.1", "mem.used_pct", "swap.used_pct", "disk.used_pct", "net.rx_bytes_per_s", "net.tx_bytes_per_s"];
+
+function nginxFact(n: Host["nginx"]): string {
+  if (!n) return "";
+  const v = n.version ? `${n.product && n.product !== "nginx" ? n.product : "nginx"} ${n.version}` : "nginx (version unknown)";
+  return `${v} · ModSecurity ${n.modsecurity ? "loaded" : "not loaded"}`;
+}
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -222,6 +237,7 @@ export function ServerPage() {
               <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
                 <Fact label="Operating system">{h.os?.prettyName}</Fact>
                 <Fact label="Kernel">{h.kernel}</Fact>
+                <Fact label="Web server">{nginxFact(h.nginx)}</Fact>
                 <Fact label="CPU">{h.cpu?.model ? `${h.cpu.model} · ${h.cpu.threads ?? "?"} threads` : ""}</Fact>
                 <Fact label="Memory">{bytes(h.memTotal)}</Fact>
                 <Fact label="Swap">{bytes(h.swapTotal)}</Fact>

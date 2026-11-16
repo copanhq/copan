@@ -67,8 +67,9 @@ type Site struct {
 	LockFiles        []string           `json:"lock_files,omitempty"`
 	Packages         []lockfile.Package `json:"packages,omitempty"`
 
-	NginxFiles []string `json:"nginx_files,omitempty"`
-	Warnings   []string `json:"warnings"`
+	NginxFiles  []string     `json:"nginx_files,omitempty"`
+	ModSecurity *ModSecurity `json:"modsecurity,omitempty"` // nil when no nginx server block serves the site
+	Warnings    []string     `json:"warnings"`
 
 	hints   []string // reasons the path is unknown; dropped if an override sets it
 	blocked bool     // Path is set but the agent may not read it: skip probes that would only repeat that
@@ -83,7 +84,7 @@ type Backend struct {
 // It returns an error only when nginx.conf exists but cannot be parsed at all.
 func Discover(fsys fs.FS, opts Options) (Result, error) {
 	conf := cmp.Or(opts.NginxConf, DefaultNginxConf)
-	d := &discoverer{fsys: fsys, byKey: map[string]*Site{}, packages: opts.Packages}
+	d := &discoverer{fsys: fsys, byKey: map[string]*Site{}, packages: opts.Packages, prefix: path.Dir(conf), rules: map[string]rulesInfo{}}
 	res := Result{Sites: []Site{}, Warnings: []string{}}
 
 	dirs, pw, err := nginx.Parse(fsys, conf)
@@ -100,6 +101,7 @@ func Discover(fsys fs.FS, opts Options) (Result, error) {
 		for _, srv := range cfg.Servers {
 			d.addServer(srv)
 		}
+		res.Warnings = append(res.Warnings, d.warnings...)
 	}
 
 	d.applyOverrides(opts.Overrides)
@@ -120,8 +122,12 @@ func Discover(fsys fs.FS, opts Options) (Result, error) {
 type discoverer struct {
 	fsys     fs.FS
 	packages bool
-	sites    []*Site          // in discovery order
-	byKey    map[string]*Site // grouping key → site
+	prefix   string               // nginx conf dir; relative modsecurity_rules_file paths resolve here
+	rules    map[string]rulesInfo // ModSecurity rules files already read, by absolute path
+	reading  []string             // rules files being read, for Include cycles
+	warnings []string             // host-level, deduplicated
+	sites    []*Site              // in discovery order
+	byKey    map[string]*Site     // grouping key → site
 }
 
 // app is one application found behind a server block. A block can hold more
@@ -184,6 +190,7 @@ func (d *discoverer) addServer(srv nginx.Server) {
 		apps = append(apps, &app{stack: StackUnknown, family: "static"})
 	}
 
+	ms := d.serverModSec(srv)
 	for _, a := range apps {
 		key := groupKey(a, domains, patterns)
 		s, ok := d.byKey[key]
@@ -195,6 +202,7 @@ func (d *discoverer) addServer(srv nginx.Server) {
 		s.Domains = appendUnique(s.Domains, domains...)
 		s.Patterns = appendUnique(s.Patterns, patterns...)
 		s.NginxFiles = appendUnique(s.NginxFiles, srv.File)
+		s.ModSecurity = mergeModSec(s.ModSecurity, ms)
 		for _, b := range a.backends {
 			if !slices.Contains(s.Backends, b) {
 				s.Backends = append(s.Backends, b)

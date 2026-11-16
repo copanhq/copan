@@ -19,6 +19,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/blog.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": [
         "application path unknown: add a sites[] entry with domain and path to agent.yaml"
       ]
@@ -42,6 +45,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/crm.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     },
     {
@@ -61,6 +67,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/legacy.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": [
         "PHP version unknown: php-fpm at 127.0.0.1:9000 does not name it; set runtime.php in agent.yaml"
       ]
@@ -85,6 +94,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/shop.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     }
   ],

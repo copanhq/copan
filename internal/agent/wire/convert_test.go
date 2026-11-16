@@ -46,6 +46,7 @@ func fullHost() host.Host {
 		Services:       []host.Service{{Unit: "gunicorn-portal.service", Active: "activating", Sub: "auto-restart", Restarts: 17}},
 		RebootRequired: true,
 		RebootPackages: []string{"linux-base"},
+		Nginx:          &host.Nginx{Product: "nginx", Version: "1.24.0", ModSecurity: true},
 		Warnings:       []string{"systemctl show: slow"},
 	}
 }
@@ -67,8 +68,9 @@ func fullSite() discover.Site {
 			Ecosystem: lockfile.Composer, Name: "laravel/framework", Version: "12.36.1",
 			PURL: "pkg:composer/laravel/framework@12.36.1", Direct: true, Dev: true,
 		}},
-		NginxFiles: []string{"/etc/nginx/sites-enabled/market.example.com.conf"},
-		Warnings:   []string{"something odd"},
+		NginxFiles:  []string{"/etc/nginx/sites-enabled/market.example.com.conf"},
+		ModSecurity: &discover.ModSecurity{Mode: discover.WafDetectionOnly, CRS: true, Exceptions: []string{"location /api/: off"}},
+		Warnings:    []string{"something odd"},
 	}
 }
 
@@ -195,6 +197,11 @@ func TestEnumsCoverGoValues(t *testing.T) {
 	for _, e := range []lockfile.Ecosystem{lockfile.Composer, lockfile.NPM, lockfile.PyPI} {
 		if Ecosystem(e) == agentv1.Ecosystem_ECOSYSTEM_UNSPECIFIED {
 			t.Errorf("ecosystem %q has no wire value", e)
+		}
+	}
+	for _, m := range []string{discover.WafOff, discover.WafDetectionOnly, discover.WafOn} {
+		if WafMode(m) == agentv1.WafMode_WAF_MODE_UNSPECIFIED {
+			t.Errorf("waf mode %q has no wire value", m)
 		}
 	}
 	if Stack("") != agentv1.Stack_STACK_UNSPECIFIED || Stack("rails") != agentv1.Stack_STACK_UNSPECIFIED {

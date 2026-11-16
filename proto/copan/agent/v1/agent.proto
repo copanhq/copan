@@ -115,6 +115,18 @@ message Host {
   // Packages that requested the reboot (Debian/Ubuntu /run/reboot-required.pkgs).
   repeated string reboot_packages = 16;
   repeated string warnings = 17;
+  // Unset when the machine has neither an nginx binary nor /etc/nginx/nginx.conf.
+  Nginx nginx = 18;
+}
+
+message Nginx {
+  // From `nginx -V`: "nginx", "openresty", "angie". "" when the binary could not be run.
+  string product = 1;
+  // "1.24.0".
+  string version = 2;
+  // The ModSecurity-nginx connector is loaded: `load_module ...ngx_http_modsecurity_module.so`
+  // in the config, or compiled in (`--add-module=.../ModSecurity-nginx`).
+  bool modsecurity = 3;
 }
 
 // From /etc/os-release.
@@ -212,6 +224,29 @@ message Site {
   // nginx files that define the site.
   repeated string nginx_files = 13;
   repeated string warnings = 14;
+  // Unset for sites not served by nginx (agent.yaml only) and from older agents.
+  ModSecurity modsecurity = 15;
+}
+
+enum WafMode {
+  WAF_MODE_UNSPECIFIED = 0;
+  // `modsecurity off` (nginx's default), or `SecRuleEngine Off`.
+  WAF_MODE_OFF = 1;
+  // `SecRuleEngine DetectionOnly`: matches are logged, nothing is blocked.
+  WAF_MODE_DETECTION_ONLY = 2;
+  // `modsecurity on` and the rule engine enforces.
+  WAF_MODE_ON = 3;
+}
+
+// ModSecurity is the WAF state of a site, from its nginx server blocks and
+// the ModSecurity rules files they load.
+message ModSecurity {
+  // The server-level mode; with several server blocks, the weakest one.
+  WafMode mode = 1;
+  // The rules include the OWASP Core Rule Set. On without CRS blocks little.
+  bool crs = 2;
+  // Locations whose mode differs from the server's: "location /api: off".
+  repeated string exceptions = 3;
 }
 
 enum BackendKind {

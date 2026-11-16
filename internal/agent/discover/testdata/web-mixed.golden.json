@@ -16,6 +16,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/market.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": [
         "application path unknown: add a sites[] entry with domain and path to agent.yaml"
       ]
@@ -39,6 +42,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/market.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     },
     {
@@ -60,6 +66,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/oldapi.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     },
     {
@@ -85,6 +94,9 @@
       "nginx_files": [
         "/etc/nginx/sites-enabled/tenants.example.com.conf"
       ],
+      "modsecurity": {
+        "mode": "off"
+      },
       "warnings": []
     }
   ],
