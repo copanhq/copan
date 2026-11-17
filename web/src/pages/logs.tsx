@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { tooltipStyle } from "@/lib/chart";
 import { bytes } from "@/lib/format";
 import { tokens, toggle, when, words } from "@/lib/logquery";
 import type { NginxLogLine, NginxLogPage, ServerDetail } from "@/lib/types";
@@ -35,7 +36,7 @@ function StatusBadge({ l }: { l: NginxLogLine }) {
     return <Badge variant={bad ? "destructive" : "secondary"}>{l.level || "error log"}</Badge>;
   }
   if (l.status == null) return <Badge variant="outline">?</Badge>;
-  const cls = l.status >= 500 ? "bg-destructive text-white" : l.status >= 400 ? "bg-chart-3 text-ink" : l.status >= 300 ? "bg-muted text-foreground" : "bg-chart-1/20 text-foreground";
+  const cls = l.status >= 500 ? "bg-destructive text-white dark:text-ink" : l.status >= 400 ? "bg-chart-3 text-ink" : l.status >= 300 ? "bg-muted text-foreground" : "bg-chart-1/20 text-foreground";
   return <Badge className={cn("tabular-nums", cls)}>{l.status}</Badge>;
 }
 
@@ -133,7 +134,7 @@ export function ServerLogsPage() {
               key={c.token}
               type="button"
               onClick={() => set({ q: toggle(q, c.token) })}
-              className={cn("rounded-full border px-2.5 py-0.5 text-xs", on ? "border-ink bg-ink text-paper" : "bg-card text-muted-foreground hover:text-foreground")}
+              className={cn("rounded-full border px-2.5 py-0.5 text-xs", on ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground")}
             >
               {c.label}
             </button>
@@ -208,7 +209,7 @@ export function ServerLogsPage() {
                   <YAxis width={44} allowDecimals={false} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} stroke="var(--border)" />
                   <Tooltip
                     labelFormatter={(t) => new Date(String(t)).toLocaleString()}
-                    contentStyle={{ borderRadius: 8, border: "1px solid var(--border)", fontSize: 12 }}
+                    contentStyle={tooltipStyle.contentStyle}
                     cursor={{ fill: "var(--muted)" }}
                   />
                   <Bar dataKey="other" name="1xx–3xx" stackId="a" fill="var(--chart-1)" isAnimationActive={false} />

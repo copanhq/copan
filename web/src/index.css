@@ -57,6 +57,7 @@
 
 /* Çopan brand: ink #0F1F1A, paper #F3F5EF, cream #F1E7D3, mint #3DDC97 */
 :root {
+    color-scheme: light;
     --ink: #0F1F1A;
     --paper: #F3F5EF;
     --cream: #F1E7D3;
@@ -98,37 +99,40 @@
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    color-scheme: dark;
+    --warn: #F0B04F;
+    --ok: #3DDC97;
+    --background: var(--ink);
+    --foreground: var(--paper);
+    --card: #152822;
+    --card-foreground: var(--paper);
+    --popover: #1A2F28;
+    --popover-foreground: var(--paper);
+    --primary: var(--paper);
+    --primary-foreground: var(--ink);
+    --secondary: #1F362E;
+    --secondary-foreground: var(--paper);
+    --muted: #1C322B;
+    --muted-foreground: #9BAEA5;
+    --accent: #243D34;
+    --accent-foreground: var(--cream);
+    --destructive: #F07070;
+    --border: #263F36;
+    --input: #30493F;
+    --ring: var(--mint);
+    --chart-1: var(--mint);
+    --chart-2: var(--cream);
+    --chart-3: #F0B04F;
+    --chart-4: #7FA8D8;
+    --chart-5: #D98CB8;
+    --sidebar: #0A1612;
+    --sidebar-foreground: #DCE6DF;
+    --sidebar-primary: var(--mint);
+    --sidebar-primary-foreground: var(--ink);
+    --sidebar-accent: #1B3129;
+    --sidebar-accent-foreground: #FFFFFF;
+    --sidebar-border: #1F362D;
+    --sidebar-ring: var(--mint);
 }
 
 @layer base {

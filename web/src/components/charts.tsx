@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Shyhyyev Shyhy
 
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { tooltipStyle } from "@/lib/chart";
 import type { Point } from "@/lib/types";
 
 const palette = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
@@ -71,7 +72,7 @@ export function TimeChart({
         <Tooltip
           labelFormatter={(t) => new Date(String(t)).toLocaleString()}
           formatter={(v) => fmt(Number(v))}
-          contentStyle={{ borderRadius: 8, border: "1px solid var(--border)", fontSize: 12 }}
+          {...tooltipStyle}
         />
         {series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
         {series.map((s, i) => (

@@ -32,7 +32,7 @@ const channelHints: Record<string, string> = {
 function CopyBlock({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <div className="relative rounded-lg bg-ink p-3 pr-11 font-mono text-xs break-all text-paper">
+    <div className="relative rounded-lg bg-sidebar p-3 pr-11 font-mono text-xs break-all text-paper">
       {text}
       <Button
         variant="ghost"

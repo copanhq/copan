@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { tooltipStyle } from "@/lib/chart";
 import { describeAuth } from "@/lib/authlog";
 import { tokens, toggle, when, words } from "@/lib/logquery";
 import type { AuthLogLine, AuthLogPage, ServerDetail } from "@/lib/types";
@@ -123,7 +124,7 @@ export function ServerAuthLogsPage() {
               key={c.token}
               type="button"
               onClick={() => set({ q: toggle(q, c.token) })}
-              className={cn("rounded-full border px-2.5 py-0.5 text-xs", on ? "border-ink bg-ink text-paper" : "bg-card text-muted-foreground hover:text-foreground")}
+              className={cn("rounded-full border px-2.5 py-0.5 text-xs", on ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground")}
             >
               {c.label}
             </button>
@@ -197,7 +198,7 @@ export function ServerAuthLogsPage() {
                   <YAxis width={44} allowDecimals={false} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} stroke="var(--border)" />
                   <Tooltip
                     labelFormatter={(t) => new Date(String(t)).toLocaleString()}
-                    contentStyle={{ borderRadius: 8, border: "1px solid var(--border)", fontSize: 12 }}
+                    contentStyle={tooltipStyle.contentStyle}
                     cursor={{ fill: "var(--muted)" }}
                   />
                   <Bar dataKey="failed" name="failed" stackId="a" fill="var(--destructive)" isAnimationActive={false} />

@@ -12,15 +12,20 @@ import {
   HardDrive,
   Hourglass,
   LogOut,
+  Monitor,
+  Moon,
   Package,
   Settings,
   ShieldAlert,
+  Sun,
 } from "lucide-react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { Lockup } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
+import { type Theme, useTheme } from "@/lib/theme";
 import type { Overview, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -113,9 +118,12 @@ export function Layout() {
           <div className="hidden truncate text-sm text-white md:block">{me.data.name || me.data.email}</div>
           <div className="flex items-center justify-between">
             <span className="hidden text-xs capitalize text-sidebar-foreground/70 md:inline">{me.data.role}</span>
-            <Button variant="ghost" size="icon-sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white" onClick={logout} title="Log out">
-              <LogOut />
-            </Button>
+            <div className="flex items-center">
+              <ThemeMenu />
+              <Button variant="ghost" size="icon-sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white" onClick={logout} title="Log out">
+                <LogOut />
+              </Button>
+            </div>
           </div>
         </div>
       </aside>
@@ -123,6 +131,38 @@ export function Layout() {
         <Outlet />
       </main>
     </div>
+  );
+}
+
+const themes: { value: Theme; label: string; icon: typeof Sun }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+];
+
+function ThemeMenu() {
+  const { theme, resolved, setTheme } = useTheme();
+  const Icon = theme === "system" ? Monitor : resolved === "dark" ? Moon : Sun;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white" title="Theme" aria-label="Theme" />}
+      >
+        <Icon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="top" className="w-36">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Theme</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as Theme)}>
+            {themes.map(({ value, label, icon: I }) => (
+              <DropdownMenuRadioItem key={value} value={value}>
+                <I /> {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -201,7 +241,7 @@ export function RangePicker({ value, onChange }: { value: string; onChange: (v: 
         <button
           key={r}
           onClick={() => onChange(r)}
-          className={cn("rounded-md px-2.5 py-1 text-xs font-medium", value === r ? "bg-ink text-paper" : "text-muted-foreground hover:text-foreground")}
+          className={cn("rounded-md px-2.5 py-1 text-xs font-medium", value === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
         >
           {r}
         </button>

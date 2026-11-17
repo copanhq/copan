@@ -7,9 +7,9 @@ import { cn } from "@/lib/utils";
 import type { AgentUpdateStatus, AuthEventType, CheckStatus, EOLStatus, Fail2banState, RolloutPhase, ServerStatus, WafMode } from "@/lib/types";
 
 const tone = {
-  good: "bg-ok/15 text-[#13744C] border-ok/30",
+  good: "bg-ok/15 text-[#13744C] border-ok/30 dark:text-ok",
   bad: "bg-destructive/12 text-destructive border-destructive/30",
-  warn: "bg-warn/18 text-[#8A5A0E] border-warn/40",
+  warn: "bg-warn/18 text-[#8A5A0E] border-warn/40 dark:text-warn",
   muted: "bg-muted text-muted-foreground border-border",
 } as const;
 
