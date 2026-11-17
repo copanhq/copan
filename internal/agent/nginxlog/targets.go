@@ -223,7 +223,7 @@ func readHint(fsys fs.FS, p string) string {
 	fi, serr := fs.Stat(fsys, fsName(p))
 	if serr != nil {
 		// The directory can't be entered (/var/log/nginx is often 0750 root:adm).
-		return fmt.Sprintf("nginx log %s is not readable by the agent (permission denied on its directory); add the agent to the group that owns it with install.sh --groups (Debian/Ubuntu: adm)", p)
+		return fmt.Sprintf("nginx log %s is not readable by the agent (permission denied on its directory); on Debian/Ubuntu run install.sh again (it adds the agent to adm), otherwise add the group that owns it with install.sh --groups", p)
 	}
 	group := ""
 	if gid, ok := fileGID(fi); ok {
@@ -232,6 +232,9 @@ func readHint(fsys fs.FS, p string) string {
 		}
 	}
 	mode := fi.Mode().Perm()
+	if group == "adm" && mode&0o040 != 0 {
+		return fmt.Sprintf("nginx log %s is not readable by the agent (group adm, mode %#o); run install.sh again: installs before adm was added automatically lack it", p, mode)
+	}
 	if group != "" && mode&0o040 != 0 {
 		return fmt.Sprintf("nginx log %s is not readable by the agent (group %s, mode %#o); run install.sh again with --groups %s, listing any groups it already has too", p, group, mode, group)
 	}
@@ -239,7 +242,7 @@ func readHint(fsys fs.FS, p string) string {
 	if group != "" {
 		who = "group " + group
 	}
-	return fmt.Sprintf("nginx log %s is not readable by the agent (%s, mode %#o, no group read); make logrotate create it group-readable (create 0640 www-data adm) and run install.sh --groups adm", p, who, mode)
+	return fmt.Sprintf("nginx log %s is not readable by the agent (%s, mode %#o, no group read); make logrotate create it group-readable (create 0640 www-data adm); install.sh gives the agent adm", p, who, mode)
 }
 
 // normHost strips a port from a Host header value.

@@ -266,7 +266,7 @@ The token works once and expires in 1 hour. Useful options:
 
 | Option | Meaning |
 | --- | --- |
-| `--groups www-data,deploy` | Extra groups, so the agent can read your app directories |
+| `--groups www-data,deploy` | Extra groups, so the agent can read your app directories (replaces the list given last time; the log groups below are separate) |
 | `--release-key KEY` | Trust your own release signing key instead of the official one (agents you build yourself) |
 | `--no-self-update` | Trust no release key: upgrade only with `install.sh` |
 | `--binary PATH` | Install a local binary instead of downloading it |
@@ -275,9 +275,16 @@ The token works once and expires in 1 hour. Useful options:
 
 Auth logs (SSH logins and failures, sudo, su, user and group changes) come from
 the auth and authpriv entries of the systemd journal, so no rsyslog or
-`/var/log/auth.log` is needed. `install.sh` adds the agent to the
-`systemd-journal` group for this; existing agents get it on the next
-`curl … | sudo sh`. Users limited to some sites can't see auth logs.
+`/var/log/auth.log` is needed. Users limited to some sites can't see auth logs.
+
+`install.sh` gives the agent read access to logs on its own: the
+`systemd-journal` group (auth logs) and, where it exists, `adm` (nginx logs on
+Debian/Ubuntu are `0640 www-data:adm`). They live in their own drop-in,
+`copan-agent.service.d/logs.conf`, so `--groups` only needs the groups of your
+app directories. Agents installed before this get them on the next
+`curl … | sudo sh`. On RHEL-family systems nginx creates its logs without group
+read; set `create 0640 nginx adm` in `/etc/logrotate.d/nginx` or give `copan`
+an ACL.
 
 To upgrade, run the same `curl … | sudo sh` without arguments, or roll out a
 signed release to the whole fleet: `copan-server release add v0.3.0`, then

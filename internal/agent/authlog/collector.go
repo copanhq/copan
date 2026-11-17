@@ -8,7 +8,7 @@
 // command, a user added to a group).
 //
 // The agent reads the system journal as a member of the systemd-journal
-// group (adm on Debian/Ubuntu also works); install.sh --groups adds it.
+// group (adm on Debian/Ubuntu also works); install.sh adds both.
 package authlog
 
 import (
@@ -155,7 +155,7 @@ func (c *Collector) Collect(ctx context.Context) (any, error) {
 	cerr := r.Close()
 	switch {
 	case errors.Is(cerr, ErrNoSystemJournal):
-		c.warnOnce("auth logs: the agent can't read the system journal; add the copan user to the systemd-journal group (install.sh --groups systemd-journal) and restart copan-agent")
+		c.warnOnce("auth logs: the agent can't read the system journal; run install.sh again (it adds the agent to the systemd-journal group), or add the copan user to that group and restart copan-agent")
 		return nil, nil
 	case errors.Is(cerr, ErrBadCursor):
 		c.log().Warn("auth logs: saved journal position rejected, starting over from the last day", "err", cerr)

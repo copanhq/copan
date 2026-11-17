@@ -17,13 +17,13 @@ import (
 
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
 	"github.com/copanhq/copan/internal/agent/apphealth"
+	"github.com/copanhq/copan/internal/agent/authlog"
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
 	"github.com/copanhq/copan/internal/agent/lockfile"
 	"github.com/copanhq/copan/internal/agent/metrics"
 	"github.com/copanhq/copan/internal/agent/nginx"
-	"github.com/copanhq/copan/internal/agent/authlog"
 	"github.com/copanhq/copan/internal/agent/nginxlog"
 )
 

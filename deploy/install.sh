@@ -247,14 +247,25 @@ if [ -n "$groups" ]; then
 	fi
 fi
 
-# Auth logs come from the system journal, which members of systemd-journal
-# can read. A drop-in of its own: SupplementaryGroups= lines add up, and
-# an upgrade without --groups keeps groups.conf as it was.
-if getent group systemd-journal >/dev/null 2>&1; then
+# Read access to logs: systemd-journal for the system journal (auth logs),
+# adm for /var/log on Debian/Ubuntu (nginx logs are 0640 www-data:adm).
+# Read-only: the unit allows no writes outside /var/lib/copan. A drop-in of
+# its own, so --groups (which rewrites groups.conf) can't drop them;
+# SupplementaryGroups= lines add up.
+log_groups=""
+for g in systemd-journal adm; do
+	if getent group "$g" >/dev/null 2>&1; then
+		log_groups="$log_groups $g"
+	fi
+done
+# Debian and Ubuntu also let adm read the journal.
+if [ -n "$log_groups" ]; then
 	install -d -m 0755 "$DROPIN_DIR"
-	printf '[Service]\nSupplementaryGroups=systemd-journal\n' >"$DROPIN_DIR/journal.conf"
+	printf '[Service]\nSupplementaryGroups=%s\n' "${log_groups# }" >"$DROPIN_DIR/logs.conf"
+	log "agent reads logs via groups:$log_groups"
 else
-	log "warning: no systemd-journal group; auth logs will not be collected"
+	rm -f "$DROPIN_DIR/logs.conf"
+	log "warning: no systemd-journal or adm group; auth logs will not be collected"
 fi
 
 # Same check the service will do: config valid, files readable as the service user.
