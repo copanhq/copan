@@ -6,6 +6,7 @@ import { ChevronRight, RefreshCw, Search } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Highlight } from "@/components/highlight";
 import { ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { ms, vhostLabel } from "@/components/nginx";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
+import { tokens, toggle, when, words } from "@/lib/logquery";
 import type { NginxLogLine, NginxLogPage, ServerDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -26,51 +28,6 @@ const chips: { label: string; token: string }[] = [
   { label: "slow > 1s", token: "rt:>1s" },
   { label: "POST", token: "method:POST" },
 ];
-
-/** Splits a query the way the server does (spaces outside quotes). */
-function tokens(q: string): string[] {
-  return q.match(/-?(?:"(?:[^"\\]|\\.)*"|\S)+/g) ?? [];
-}
-
-function toggle(q: string, token: string): string {
-  const ts = tokens(q);
-  const i = ts.indexOf(token);
-  if (i >= 0) ts.splice(i, 1);
-  else ts.push(token);
-  return ts.join(" ");
-}
-
-/** The free-text words of a query, for highlighting. */
-function words(q: string): string[] {
-  return tokens(q)
-    .filter((t) => !t.startsWith("-") && !/^[a-z]+:./i.test(t))
-    .map((t) => t.replace(/^"|"$/g, "").replaceAll('\\"', '"'))
-    .filter((t) => t.length > 0);
-}
-
-function Highlight({ text, words }: { text: string; words: string[] }) {
-  if (words.length === 0) return <>{text}</>;
-  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
-  return (
-    <>
-      {text.split(re).map((part, i) =>
-        i % 2 === 1 ? (
-          <mark key={i} className="rounded-sm bg-accent/40 text-foreground">
-            {part}
-          </mark>
-        ) : (
-          <Fragment key={i}>{part}</Fragment>
-        ),
-      )}
-    </>
-  );
-}
-
-function when(iso: string): string {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
-}
 
 function StatusBadge({ l }: { l: NginxLogLine }) {
   if (l.kind === "error") {

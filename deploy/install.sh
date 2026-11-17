@@ -247,6 +247,16 @@ if [ -n "$groups" ]; then
 	fi
 fi
 
+# Auth logs come from the system journal, which members of systemd-journal
+# can read. A drop-in of its own: SupplementaryGroups= lines add up, and
+# an upgrade without --groups keeps groups.conf as it was.
+if getent group systemd-journal >/dev/null 2>&1; then
+	install -d -m 0755 "$DROPIN_DIR"
+	printf '[Service]\nSupplementaryGroups=systemd-journal\n' >"$DROPIN_DIR/journal.conf"
+else
+	log "warning: no systemd-journal group; auth logs will not be collected"
+fi
+
 # Same check the service will do: config valid, files readable as the service user.
 if ! check=$(runuser -u "$USER_NAME" -- "$BIN" scan --config "$CONF" --no-packages 2>&1 >/dev/null); then
 	die "config check failed: $check"

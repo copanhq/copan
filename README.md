@@ -273,6 +273,12 @@ The token works once and expires in 1 hour. Useful options:
 | `--uninstall` | Remove the service and binary, keeping config and data |
 | `--uninstall --purge` | Also remove the config, data and `copan` user |
 
+Auth logs (SSH logins and failures, sudo, su, user and group changes) come from
+the auth and authpriv entries of the systemd journal, so no rsyslog or
+`/var/log/auth.log` is needed. `install.sh` adds the agent to the
+`systemd-journal` group for this; existing agents get it on the next
+`curl … | sudo sh`. Users limited to some sites can't see auth logs.
+
 To upgrade, run the same `curl … | sudo sh` without arguments, or roll out a
 signed release to the whole fleet: `copan-server release add v0.3.0`, then
 **Settings → Agent updates**. Agents verify every release against the release

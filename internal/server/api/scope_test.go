@@ -42,6 +42,11 @@ var routeClasses = map[string]string{
 	"GET /mutes":                    "scoped",
 	"GET /outdated":                 "scoped",
 
+	// The whole server's, not a site's: refused to a user limited to some
+	// sites, whatever the role (TestAuthLogsNeedTheWholeFleet).
+	"GET /servers/{id}/auth":      "fleet",
+	"GET /servers/{id}/auth/logs": "fleet",
+
 	"POST /servers":                "admin",
 	"DELETE /servers/{id}":         "admin",
 	"POST /mutes":                  "admin",

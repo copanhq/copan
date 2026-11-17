@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { HardDrive } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
+import { AuthCard } from "@/components/auth";
 import { byTag, TimeChart } from "@/components/charts";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { NginxCard } from "@/components/nginx";
@@ -368,6 +369,8 @@ export function ServerPage() {
       </div>
 
       <NginxCard serverId={id!} range={range} />
+
+      <AuthCard serverId={id!} range={range} />
 
       <Card className="mt-4">
         <CardHeader>

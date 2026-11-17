@@ -23,6 +23,7 @@ import (
 	"github.com/copanhq/copan/internal/agent/lockfile"
 	"github.com/copanhq/copan/internal/agent/metrics"
 	"github.com/copanhq/copan/internal/agent/nginx"
+	"github.com/copanhq/copan/internal/agent/authlog"
 	"github.com/copanhq/copan/internal/agent/nginxlog"
 )
 
@@ -366,5 +367,35 @@ func TestNginxLogsComplete(t *testing.T) {
 	f := p.GetFiles()[0]
 	if l := f.GetLines()[0]; f.GetKind() != agentv1.NginxLogKind_NGINX_LOG_KIND_ERROR || l.GetStatus() != 502 || l.GetRequestTimeMs() != rt || l.GetId() != 42 || l.GetBytes() != 10 {
 		t.Errorf("file = %v", f)
+	}
+}
+
+func TestAuthLogsComplete(t *testing.T) {
+	at := time.Date(2026, 11, 17, 10, 41, 0, 0, time.UTC)
+	// One line with every field: the mapping is what's checked.
+	s := authlog.Sample{Skipped: 3, Lines: []authlog.Line{{
+		ID: 42, Time: at, Ident: "sshd", PID: 812, Priority: 6, Message: "Accepted publickey for deploy from 203.0.113.7 port 1 ssh2",
+		Event: &authlog.Event{Type: authlog.SSHLogin, User: "deploy", RemoteAddr: "203.0.113.7", Method: "publickey",
+			Target: "root", Command: "/usr/bin/id", Detail: "ED25519 SHA256:x"},
+	}}}
+	requireNoZero(t, "authlog.Sample", reflect.ValueOf(s))
+	env, err := Envelope(s, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := env.GetAuthLogs()
+	requireAllSet(t, "AuthLogSample", p.ProtoReflect())
+	if l := p.GetLines()[0]; l.GetId() != 42 || l.GetPid() != 812 || l.GetPriority() != 6 || !l.GetTime().AsTime().Equal(at) || l.GetEvent().GetUser() != "deploy" {
+		t.Errorf("line = %v", l)
+	}
+
+	// Priority 0 (emerg) is a value, -1 none.
+	s.Lines[0].Priority, s.Lines[0].Event = -1, nil
+	if l := AuthLogs(s).GetLines()[0]; l.Priority != nil || l.Event != nil {
+		t.Errorf("no priority, no event = %v", l)
+	}
+	s.Lines[0].Priority = 0
+	if l := AuthLogs(s).GetLines()[0]; l.Priority == nil || l.GetPriority() != 0 {
+		t.Errorf("priority 0 = %v", l)
 	}
 }

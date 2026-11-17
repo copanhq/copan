@@ -112,16 +112,11 @@ func (q *logQuery) add(key, v string) error {
 	case "method":
 		q.Methods = append(q.Methods, strings.ToUpper(v))
 	case "ip":
-		p, err := netip.ParsePrefix(v)
+		p, err := ipFilter(v)
 		if err != nil {
-			a, aerr := netip.ParseAddr(v)
-			if aerr != nil {
-				return fmt.Errorf("ip:%s: not an address or a CIDR prefix", v)
-			}
-			a = a.WithZone("").Unmap()
-			p = netip.PrefixFrom(a, a.BitLen())
+			return err
 		}
-		q.Nets = append(q.Nets, p.Masked().String())
+		q.Nets = append(q.Nets, p)
 	case "path", "uri":
 		q.URIs = append(q.URIs, globPattern(v, true))
 	case "file":
@@ -149,6 +144,20 @@ func (q *logQuery) add(key, v string) error {
 		return q.duration(v)
 	}
 	return nil
+}
+
+// ipFilter reads ip:203.0.113.7 or ip:10.0.0.0/8 into a prefix for inet <<=.
+func ipFilter(v string) (string, error) {
+	p, err := netip.ParsePrefix(v)
+	if err != nil {
+		a, aerr := netip.ParseAddr(v)
+		if aerr != nil {
+			return "", fmt.Errorf("ip:%s: not an address or a CIDR prefix", v)
+		}
+		a = a.WithZone("").Unmap()
+		p = netip.PrefixFrom(a, a.BitLen())
+	}
+	return p.Masked().String(), nil
 }
 
 // statusRange reads 404, 5xx, 400-499.

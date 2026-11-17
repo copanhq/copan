@@ -11,6 +11,7 @@ import (
 
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
 	"github.com/copanhq/copan/internal/agent/apphealth"
+	"github.com/copanhq/copan/internal/agent/authlog"
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
@@ -273,4 +274,21 @@ func latency(l *nginxlog.Latency) *agentv1.Latency {
 		return nil
 	}
 	return &agentv1.Latency{Count: l.Count, P50Ms: l.P50, P95Ms: l.P95, P99Ms: l.P99}
+}
+
+func AuthLogs(s authlog.Sample) *agentv1.AuthLogSample {
+	out := &agentv1.AuthLogSample{Lines: make([]*agentv1.AuthLogLine, len(s.Lines)), Skipped: u32(s.Skipped)}
+	for i, l := range s.Lines {
+		pl := &agentv1.AuthLogLine{Id: l.ID, Time: timestamppb.New(l.Time), Identifier: l.Ident, Pid: u32(l.PID), Message: l.Message}
+		if l.Priority >= 0 {
+			p := uint32(l.Priority)
+			pl.Priority = &p
+		}
+		if e := l.Event; e != nil {
+			pl.Event = &agentv1.AuthEvent{Type: e.Type, User: e.User, RemoteAddr: e.RemoteAddr, Method: e.Method,
+				Target: e.Target, Command: e.Command, Detail: e.Detail}
+		}
+		out.Lines[i] = pl
+	}
+	return out
 }

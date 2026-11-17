@@ -40,6 +40,7 @@ message Envelope {
     Inventory inventory = 12;
     AppHealthSample app_health = 13;
     NginxLogSample nginx_logs = 14;
+    AuthLogSample auth_logs = 15;
   }
 }
 
@@ -524,4 +525,50 @@ message NginxLogLine {
   string level = 12;
   // Without nginx's pid/connection prefix and the ", client: ..." context.
   string message = 13;
+}
+
+// The auth and authpriv entries of the systemd journal: what rsyslog would
+// write to /var/log/auth.log (sshd, sudo, su, PAM, shadow-utils, logind).
+// Sent every 10s when there is something new, at most 5000 lines per sample.
+message AuthLogSample {
+  repeated AuthLogLine lines = 1;
+  // Routine entries read but not sent: cron's PAM session open/close lines.
+  uint32 skipped = 2;
+}
+
+message AuthLogLine {
+  // Hash of the journal cursor: a resent line is stored once.
+  fixed64 id = 1;
+  google.protobuf.Timestamp time = 2;
+  // SYSLOG_IDENTIFIER (else _COMM): "sshd", "sshd-session", "sudo", "su", "useradd", "systemd-logind".
+  string identifier = 3;
+  // 0: unknown.
+  uint32 pid = 4;
+  // Syslog priority 0 (emerg) … 7 (debug); unset when the entry has none.
+  optional uint32 priority = 5;
+  // MESSAGE, at most 16 KiB, valid UTF-8.
+  string message = 6;
+  // Unset when the agent doesn't recognize the message.
+  AuthEvent event = 7;
+}
+
+// What a line says happened. Strings, not enums: a newer agent may add types.
+message AuthEvent {
+  // ssh_login, ssh_failed, sudo, sudo_failed, su, su_failed, user_created, user_deleted,
+  // user_modified, password_changed, group_created, group_deleted, group_member_added,
+  // group_member_removed.
+  string type = 1;
+  // Who logged in, ran sudo, was created; for ssh_failed the name tried (may not exist).
+  string user = 2;
+  // SSH client address; "" when sshd logged a hostname.
+  string remote_addr = 3;
+  // SSH auth method: "publickey", "password", "keyboard-interactive/pam".
+  string method = 4;
+  // sudo/su: the user become. Group events: the group.
+  string target = 5;
+  // sudo: the command line.
+  string command = 6;
+  // ssh_login: key type and fingerprint. ssh_failed: "invalid_user", "preauth" or the method.
+  // sudo: working directory. sudo_failed: sudo's reason. su: tty. user_modified: the message.
+  string detail = 7;
 }

@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Shyhyyev Shyhy
 
 import { Badge } from "@/components/ui/badge";
+import { authEventLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AgentUpdateStatus, CheckStatus, EOLStatus, Fail2banState, RolloutPhase, ServerStatus, WafMode } from "@/lib/types";
+import type { AgentUpdateStatus, AuthEventType, CheckStatus, EOLStatus, Fail2banState, RolloutPhase, ServerStatus, WafMode } from "@/lib/types";
 
 const tone = {
   good: "bg-ok/15 text-[#13744C] border-ok/30",
@@ -68,6 +69,13 @@ export function Fail2banBadge({ state }: { state: Fail2banState | "" }) {
   const t = state === "on" ? "good" : state === "no_jails" ? "warn" : state === "off" ? "bad" : "muted";
   const text = { on: "on", no_jails: "no jails", off: "off", unknown: "unknown" }[state];
   return <Pill t={t}>{text}</Pill>;
+}
+
+/** An auth log event: failures red, account changes amber, the rest plain. */
+export function AuthEventBadge({ event }: { event: AuthEventType | "" }) {
+  if (!event) return <span className="text-muted-foreground">—</span>;
+  const t = event.endsWith("_failed") ? "bad" : event.startsWith("user_") || event.startsWith("group_") || event === "password_changed" ? "warn" : "muted";
+  return <Pill t={t}>{authEventLabel(event)}</Pill>;
 }
 
 /** The agent's self-update, when something is going on or went wrong; nothing when idle or done. */

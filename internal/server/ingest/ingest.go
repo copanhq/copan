@@ -111,7 +111,7 @@ func (s *Service) Report(ctx context.Context, req *agentv1.ReportRequest) (*agen
 	}
 
 	accepted := make([]string, 0, len(req.GetEnvelopes()))
-	var stats struct{ metrics, hosts, inventories, health, logs, dup, unknown int }
+	var stats struct{ metrics, hosts, inventories, health, logs, auth, dup, unknown int }
 	err := db.InTx(ctx, s.pool, func(q *db.Queries, _ pgx.Tx) error {
 		var rows []db.InsertMetricsParams
 		for _, e := range req.GetEnvelopes() {
@@ -154,6 +154,12 @@ func (s *Service) Report(ctx context.Context, req *agentv1.ReportRequest) (*agen
 					return fmt.Errorf("nginx logs: %w", err)
 				}
 				stats.logs += n
+			case *agentv1.Envelope_AuthLogs:
+				n, err := storeAuthLogs(ctx, q, srv.ID, now, p.AuthLogs)
+				if err != nil {
+					return fmt.Errorf("auth logs: %w", err)
+				}
+				stats.auth += n
 			default:
 				// A payload type from a newer agent: acknowledge it so it
 				// doesn't block the agent's queue; the server can't use it yet.
@@ -177,7 +183,7 @@ func (s *Service) Report(ctx context.Context, req *agentv1.ReportRequest) (*agen
 		s.log.Warn("unknown payload types acknowledged; is the agent newer than the server?", "server_id", srv.ID, "count", stats.unknown)
 	}
 	s.log.Debug("report", "server_id", srv.ID, "envelopes", len(accepted), "metrics", stats.metrics,
-		"hosts", stats.hosts, "inventories", stats.inventories, "app_health", stats.health, "nginx_logs", stats.logs, "duplicates", stats.dup)
+		"hosts", stats.hosts, "inventories", stats.inventories, "app_health", stats.health, "nginx_logs", stats.logs, "auth_logs", stats.auth, "duplicates", stats.dup)
 	resp := &agentv1.ReportResponse{AcceptedIds: accepted, ServerTime: timestamppb.New(now)}
 	// Self-update: after the data is stored, so a rollout problem never
 	// costs the agent its report.

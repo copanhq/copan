@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Shyhyyev Shyhy
 
-import type { WafMode } from "@/lib/types";
+import type { AuthEventType, WafMode } from "@/lib/types";
 
 export function pct(v: number | null | undefined, digits = 0): string {
   return v == null ? "—" : `${v.toFixed(digits)}%`;
@@ -78,4 +78,25 @@ export function runtimeLabel(rt: Record<string, string> | null | undefined): str
 export function wafMode(m?: string): WafMode | "" {
   const v = (m ?? "").replace(/^WAF_MODE_/, "").toLowerCase();
   return v === "on" || v === "off" || v === "detection_only" ? v : "";
+}
+
+const authEventLabels: Record<AuthEventType, string> = {
+  ssh_login: "SSH login",
+  ssh_failed: "SSH failed",
+  sudo: "sudo",
+  sudo_failed: "sudo refused",
+  su: "su",
+  su_failed: "su failed",
+  user_created: "user created",
+  user_deleted: "user deleted",
+  user_modified: "user changed",
+  password_changed: "password changed",
+  group_created: "group created",
+  group_deleted: "group deleted",
+  group_member_added: "added to group",
+  group_member_removed: "removed from group",
+};
+
+export function authEventLabel(e: AuthEventType): string {
+  return authEventLabels[e] ?? e;
 }

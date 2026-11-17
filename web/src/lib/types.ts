@@ -531,3 +531,70 @@ export interface DNSView {
   changes: DNSChange[];
   hosting_addrs: string[];
 }
+
+/** An auth log event type (agent package authlog). */
+export type AuthEventType =
+  | "ssh_login"
+  | "ssh_failed"
+  | "sudo"
+  | "sudo_failed"
+  | "su"
+  | "su_failed"
+  | "user_created"
+  | "user_deleted"
+  | "user_modified"
+  | "password_changed"
+  | "group_created"
+  | "group_deleted"
+  | "group_member_added"
+  | "group_member_removed";
+
+export interface AuthEvent {
+  time: string;
+  id: string;
+  identifier: string;
+  /** "" when the agent didn't recognize the line. */
+  event: AuthEventType | "";
+  user: string;
+  remote_addr: string;
+  method: string;
+  target: string;
+  command: string;
+  detail: string;
+}
+
+export interface AuthLogLine extends AuthEvent {
+  pid: number | null;
+  priority: number | null;
+  message: string;
+}
+
+export interface AuthHistogramPoint {
+  t: string;
+  total: number;
+  failed: number;
+  logins: number;
+  sudo: number;
+}
+
+/** GET /servers/{id}/auth: the server page's auth section. 403 for users limited to some sites. */
+export interface ServerAuth {
+  range: string;
+  bucket: string;
+  counts: Partial<Record<AuthEventType, number>>;
+  histogram: AuthHistogramPoint[];
+  /** Latest events except failed SSH attempts, newest first. */
+  events: AuthEvent[];
+  failed_sources: { remote_addr: string; attempts: number; users: string[]; last_at: string }[];
+}
+
+export interface AuthLogPage {
+  range: string;
+  bucket: string;
+  from: string;
+  to: string;
+  lines: AuthLogLine[];
+  next: string | null;
+  total?: number;
+  histogram?: AuthHistogramPoint[];
+}

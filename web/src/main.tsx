@@ -11,6 +11,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError } from "@/lib/api";
 import { AlertsPage } from "@/pages/alerts";
+import { ServerAuthLogsPage } from "@/pages/auth-logs";
 import { EOLPage } from "@/pages/eol";
 import { LoginPage } from "@/pages/login";
 import { NotFound } from "@/pages/not-found";
@@ -44,6 +45,7 @@ const router = createBrowserRouter([
       { path: "servers", element: <ServersPage /> },
       { path: "servers/:id", element: <ServerPage /> },
       { path: "servers/:id/logs", element: <ServerLogsPage /> },
+      { path: "servers/:id/auth-logs", element: <ServerAuthLogsPage /> },
       { path: "sites", element: <SitesPage /> },
       { path: "sites/:id", element: <SitePage /> },
       { path: "alerts", element: <AlertsPage /> },

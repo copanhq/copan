@@ -97,6 +97,23 @@ type AppHealthRun struct {
 	QueueSize  pgtype.Int8 `json:"queue_size"`
 }
 
+type AuthLog struct {
+	Time       time.Time   `json:"time"`
+	ServerID   int64       `json:"server_id"`
+	ID         int64       `json:"id"`
+	Identifier string      `json:"identifier"`
+	Pid        pgtype.Int4 `json:"pid"`
+	Priority   pgtype.Int2 `json:"priority"`
+	Message    string      `json:"message"`
+	Event      string      `json:"event"`
+	UserName   string      `json:"user_name"`
+	RemoteAddr *netip.Addr `json:"remote_addr"`
+	Method     string      `json:"method"`
+	Target     string      `json:"target"`
+	Command    string      `json:"command"`
+	Detail     string      `json:"detail"`
+}
+
 type Check struct {
 	ID        int64           `json:"id"`
 	Target    string          `json:"target"`

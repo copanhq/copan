@@ -23,6 +23,7 @@ import (
 
 	agentv1 "github.com/copanhq/copan/gen/copan/agent/v1"
 	"github.com/copanhq/copan/internal/agent/apphealth"
+	"github.com/copanhq/copan/internal/agent/authlog"
 	"github.com/copanhq/copan/internal/agent/collect"
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
@@ -340,6 +341,11 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	// the queue half full (server unreachable) it stops reading: the log
 	// files hold the backlog better than the queue's drop policy.
 	collectors = append(collectors, &nginxlog.Collector{FS: fsys, Log: log,
+		Paused: func() bool { return q.Stats().Bytes > queue.DefaultMaxBytes/2 }})
+	// Auth and authpriv entries of the systemd journal (auth.log without
+	// rsyslog); the journal cursor in /var/lib/copan. Needs the
+	// systemd-journal (or adm) group.
+	collectors = append(collectors, &authlog.Collector{Log: log,
 		Paused: func() bool { return q.Stats().Bytes > queue.DefaultMaxBytes/2 }})
 	a := &run.Agent{
 		Collectors:   collectors,
