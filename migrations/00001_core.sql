@@ -93,7 +93,13 @@ CREATE TABLE metrics (
 );
 SELECT create_hypertable('metrics', by_range('time', INTERVAL '1 day'));
 CREATE INDEX metrics_series ON metrics (server_id, name, tag, time DESC);
-SELECT add_retention_policy('metrics', INTERVAL '90 days');
+ALTER TABLE metrics SET (
+    timescaledb.compress,
+    timescaledb.compress_segmentby = 'server_id, name, tag',
+    timescaledb.compress_orderby = 'time DESC'
+);
+SELECT add_compression_policy('metrics', INTERVAL '7 days');
+SELECT add_retention_policy('metrics', INTERVAL '365 days');
 
 -- Idempotency: the agent retries until it sees an envelope in accepted_ids,
 -- so the same envelope can arrive twice. Pruned after 14 days.

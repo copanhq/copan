@@ -158,6 +158,8 @@ var ranges = map[string]struct {
 	"24h": {24 * time.Hour, "15 minutes"},
 	"7d":  {7 * 24 * time.Hour, "2 hours"},
 	"30d": {30 * 24 * time.Hour, "6 hours"},
+	"90d": {90 * 24 * time.Hour, "12 hours"},
+	"1y":  {365 * 24 * time.Hour, "1 day"},
 }
 
 func rangeParam(r *http.Request) (string, time.Duration, string) {

@@ -35,7 +35,13 @@ CREATE TABLE app_health_runs (
 );
 SELECT create_hypertable('app_health_runs', by_range('time', INTERVAL '7 days'));
 CREATE INDEX app_health_runs_site ON app_health_runs (site_id, time DESC);
-SELECT add_retention_policy('app_health_runs', INTERVAL '90 days');
+ALTER TABLE app_health_runs SET (
+    timescaledb.compress,
+    timescaledb.compress_segmentby = 'site_id',
+    timescaledb.compress_orderby = 'time DESC'
+);
+SELECT add_compression_policy('app_health_runs', INTERVAL '7 days');
+SELECT add_retention_policy('app_health_runs', INTERVAL '365 days');
 
 -- +goose Down
 DROP TABLE app_health_runs;

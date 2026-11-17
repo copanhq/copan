@@ -197,7 +197,7 @@ export function NativeSelect({
 export function RangePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <div className="inline-flex rounded-lg border bg-card p-0.5">
-      {["1h", "6h", "24h", "7d", "30d"].map((r) => (
+      {["1h", "6h", "24h", "7d", "30d", "90d", "1y"].map((r) => (
         <button
           key={r}
           onClick={() => onChange(r)}

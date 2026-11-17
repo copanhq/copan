@@ -57,7 +57,7 @@ export function TimeChart({
       </div>
     );
   }
-  const long = range === "7d" || range === "30d";
+  const long = ["7d", "30d", "90d", "1y"].includes(range);
   const tick = (t: string) =>
     new Date(t).toLocaleString(undefined, long ? { month: "short", day: "numeric" } : { hour: "2-digit", minute: "2-digit" });
   const fmt = format ?? ((v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}${unit}`);

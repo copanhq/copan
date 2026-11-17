@@ -31,7 +31,13 @@ CREATE TABLE check_runs (
 );
 SELECT create_hypertable('check_runs', by_range('time', INTERVAL '7 days'));
 CREATE INDEX check_runs_check ON check_runs (check_id, time DESC);
-SELECT add_retention_policy('check_runs', INTERVAL '90 days');
+ALTER TABLE check_runs SET (
+    timescaledb.compress,
+    timescaledb.compress_segmentby = 'check_id',
+    timescaledb.compress_orderby = 'time DESC'
+);
+SELECT add_compression_policy('check_runs', INTERVAL '7 days');
+SELECT add_retention_policy('check_runs', INTERVAL '365 days');
 
 -- Where alerts go. One row per configured destination; type selects the
 -- implementation (internal/server/notify), config is type-specific.
