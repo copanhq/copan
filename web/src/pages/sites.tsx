@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Shyhyyev Shyhy
 
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, FileDown, Globe } from "lucide-react";
+import { ExternalLink, FileDown, Globe, ScrollText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { TimeChart } from "@/components/charts";
 import { AppHealthCard } from "@/components/apphealth";
 import { DeploysCard } from "@/components/deploys";
 import { DNSCard } from "@/components/dns";
+import { logsLink } from "@/components/nginx";
 import { UpdateBadge, Upgrade } from "@/components/update";
 import { VulnHistoryCard } from "@/components/vulnhistory";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
@@ -183,11 +184,22 @@ export function SitePage() {
           </span>
         }
         actions={
-          packages.length > 0 && (
-            <a href={`/api/sites/${s.id}/sbom`} download className={buttonVariants({ variant: "outline", size: "sm" })} title="The site's packages as a CycloneDX 1.6 SBOM, e.g. for Dependency-Track">
-              <FileDown /> SBOM
-            </a>
-          )
+          <>
+            {s.domains.length > 0 && (
+              <Link
+                to={logsLink(s.server_id, `host:${s.domains.join(",")}`)}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                title="This site's lines in the server's nginx logs; traffic charts are on the server page"
+              >
+                <ScrollText /> Nginx logs
+              </Link>
+            )}
+            {packages.length > 0 && (
+              <a href={`/api/sites/${s.id}/sbom`} download className={buttonVariants({ variant: "outline", size: "sm" })} title="The site's packages as a CycloneDX 1.6 SBOM, e.g. for Dependency-Track">
+                <FileDown /> SBOM
+              </a>
+            )}
+          </>
         }
       />
 

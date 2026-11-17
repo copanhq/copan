@@ -228,7 +228,7 @@ func TestNotifyCoalesces(t *testing.T) {
 // payload needs a kind here, or Put rejects it at runtime.
 func TestEveryPayloadKind(t *testing.T) {
 	payloads := (&agentv1.Envelope{}).ProtoReflect().Descriptor().Oneofs().ByName("payload").Fields()
-	if payloads.Len() != 4 {
+	if payloads.Len() != 5 {
 		t.Errorf("Envelope has %d payload types: give each a queue kind, then update this count", payloads.Len())
 	}
 	dir := t.TempDir()
@@ -236,7 +236,10 @@ func TestEveryPayloadKind(t *testing.T) {
 	health := &agentv1.Envelope{Id: id(t0), CollectedAt: timestamppb.New(t0), Payload: &agentv1.Envelope_AppHealth{
 		AppHealth: &agentv1.AppHealthSample{Sites: []*agentv1.AppHealth{{Domain: "shop.example.com", Status: agentv1.HealthStatus_HEALTH_STATUS_OK}}},
 	}}
-	want := mustPut(t, q, metricsEnv(t0.Add(time.Second), 0), hostEnv(t0.Add(2*time.Second)), invEnv(t0.Add(3*time.Second)), health)
+	logs := &agentv1.Envelope{Id: id(t0.Add(4 * time.Second)), CollectedAt: timestamppb.New(t0), Payload: &agentv1.Envelope_NginxLogs{
+		NginxLogs: &agentv1.NginxLogSample{Traffic: []*agentv1.NginxTraffic{{Vhost: "shop.example.com", Requests: 3}}},
+	}}
+	want := mustPut(t, q, metricsEnv(t0.Add(time.Second), 0), hostEnv(t0.Add(2*time.Second)), invEnv(t0.Add(3*time.Second)), health, logs)
 	got, _ := open(t, dir, Options{}).Peek(10, 1<<20) // through the disk
 	gotIDs := ids(got)
 	slices.Sort(gotIDs)

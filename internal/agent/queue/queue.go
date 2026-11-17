@@ -43,6 +43,7 @@ const (
 	kindHost      kind = 'h'
 	kindInventory kind = 'i'
 	kindAppHealth kind = 'a'
+	kindNginxLogs kind = 'l'
 )
 
 type Options struct {
@@ -266,8 +267,8 @@ func (q *Queue) enforce() {
 	}
 
 	// Over budget: drop app health first (only the latest answer matters),
-	// then metrics, then older snapshots.
-	for _, k := range []kind{kindAppHealth, kindMetrics, kindHost, kindInventory} {
+	// then nginx log aggregates, then metrics, then older snapshots.
+	for _, k := range []kind{kindAppHealth, kindNginxLogs, kindMetrics, kindHost, kindInventory} {
 		for i := 0; q.bytes > q.opts.MaxBytes && i < len(q.entries); {
 			if e := q.entries[i]; e.kind == k && !keep[e.name] {
 				_ = q.removeAt(i)
@@ -308,6 +309,8 @@ func kindOf(env *agentv1.Envelope) (kind, error) {
 		return kindInventory, nil
 	case *agentv1.Envelope_AppHealth:
 		return kindAppHealth, nil
+	case *agentv1.Envelope_NginxLogs:
+		return kindNginxLogs, nil
 	}
 	return 0, fmt.Errorf("queue: envelope %s has no payload", env.GetId())
 }
@@ -324,7 +327,7 @@ func parseName(name string) (entry, bool) {
 	}
 	k := kind(base[ulid.EncodedSize+1])
 	switch k {
-	case kindMetrics, kindHost, kindInventory, kindAppHealth:
+	case kindMetrics, kindHost, kindInventory, kindAppHealth, kindNginxLogs:
 	default:
 		return entry{}, false
 	}

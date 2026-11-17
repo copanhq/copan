@@ -22,6 +22,21 @@
       "modsecurity": {
         "mode": "off"
       },
+      "access_logs": [
+        {
+          "path": "/var/log/nginx/access.log",
+          "format": {
+            "name": "combined",
+            "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+          }
+        }
+      ],
+      "error_logs": [
+        {
+          "path": "/var/log/nginx/error.log",
+          "level": "error"
+        }
+      ],
       "warnings": [
         "application path unknown: add a sites[] entry with domain and path to agent.yaml"
       ]
@@ -48,6 +63,21 @@
       "modsecurity": {
         "mode": "off"
       },
+      "access_logs": [
+        {
+          "path": "/var/log/nginx/crm.access.log",
+          "format": {
+            "name": "combined",
+            "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+          }
+        }
+      ],
+      "error_logs": [
+        {
+          "path": "/var/log/nginx/crm.error.log",
+          "level": "error"
+        }
+      ],
       "warnings": []
     },
     {
@@ -70,6 +100,21 @@
       "modsecurity": {
         "mode": "off"
       },
+      "access_logs": [
+        {
+          "path": "/var/log/nginx/access.log",
+          "format": {
+            "name": "combined",
+            "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+          }
+        }
+      ],
+      "error_logs": [
+        {
+          "path": "/var/log/nginx/error.log",
+          "level": "error"
+        }
+      ],
       "warnings": [
         "PHP version unknown: php-fpm at 127.0.0.1:9000 does not name it; set runtime.php in agent.yaml"
       ]
@@ -97,6 +142,21 @@
       "modsecurity": {
         "mode": "off"
       },
+      "access_logs": [
+        {
+          "path": "/var/log/nginx/access.log",
+          "format": {
+            "name": "combined",
+            "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+          }
+        }
+      ],
+      "error_logs": [
+        {
+          "path": "/var/log/nginx/error.log",
+          "level": "error"
+        }
+      ],
       "warnings": []
     }
   ],

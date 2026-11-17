@@ -9,6 +9,7 @@ const palette = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--ch
 export interface Series {
   key: string; // legend label
   points: Point[];
+  color?: string; // default: the palette, in order
 }
 
 /** Merges series into rows keyed by time, for Recharts. */
@@ -74,7 +75,7 @@ export function TimeChart({
         />
         {series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
         {series.map((s, i) => (
-          <Line key={s.key} dataKey={s.key} type="monotone" dot={false} strokeWidth={2} stroke={palette[i % palette.length]} isAnimationActive={false} connectNulls />
+          <Line key={s.key} dataKey={s.key} type="monotone" dot={false} strokeWidth={2} stroke={s.color ?? palette[i % palette.length]} isAnimationActive={false} connectNulls />
         ))}
       </LineChart>
     </ResponsiveContainer>

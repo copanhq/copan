@@ -37,6 +37,19 @@ type ChangeDetector interface {
 	Changed(ctx context.Context) (changed bool, reason string)
 }
 
+// Committer is implemented by collectors that consume their input (log
+// tailing): Commit is called once the result is safely in the queue, or
+// when there was nothing to send. Without it, the next Collect rereads.
+type Committer interface {
+	Commit()
+}
+
+func commit(c collect.Collector) {
+	if cm, ok := c.(Committer); ok {
+		cm.Commit()
+	}
+}
+
 // Updater stages a release the server offers (update.Stager).
 type Updater interface {
 	Offer(ctx context.Context, u *agentv1.AgentUpdate)
@@ -135,6 +148,8 @@ func (a *Agent) loop(ctx context.Context, c collect.Collector, trigger <-chan st
 			return
 		case err != nil:
 			a.Log.Warn("collect failed", "collector", c.Name(), "err", err)
+		case res == nil: // nothing new to send
+			commit(c)
 		default:
 			env, err := wire.Envelope(res, time.Now())
 			if err == nil {
@@ -142,6 +157,8 @@ func (a *Agent) loop(ctx context.Context, c collect.Collector, trigger <-chan st
 			}
 			if err != nil {
 				a.Log.Error("enqueue failed", "collector", c.Name(), "err", err)
+			} else {
+				commit(c)
 			}
 		}
 		t.Reset(jitter(a.interval(c)))

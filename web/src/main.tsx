@@ -18,6 +18,7 @@ import { OutdatedPage } from "@/pages/outdated";
 import { OverviewPage } from "@/pages/overview";
 import { PackagesPage } from "@/pages/packages";
 import { ServerPage, ServersPage } from "@/pages/servers";
+import { ServerLogsPage } from "@/pages/logs";
 import { SettingsPage } from "@/pages/settings";
 import { SitePage, SitesPage } from "@/pages/sites";
 import { VulnsPage } from "@/pages/vulns";
@@ -42,6 +43,7 @@ const router = createBrowserRouter([
       { index: true, element: <OverviewPage /> },
       { path: "servers", element: <ServersPage /> },
       { path: "servers/:id", element: <ServerPage /> },
+      { path: "servers/:id/logs", element: <ServerLogsPage /> },
       { path: "sites", element: <SitesPage /> },
       { path: "sites/:id", element: <SitePage /> },
       { path: "alerts", element: <AlertsPage /> },

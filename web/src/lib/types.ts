@@ -344,6 +344,63 @@ export interface CheckRuns {
   points: { t: string; latency_ms: number; fails: number; runs: number }[];
 }
 
+/** GET /sites/{id}/nginx: traffic from the site's nginx access log. Rates are per minute. */
+export interface ServerNginx {
+  range: string;
+  bucket: string;
+  requests: number;
+  status_5xx: number;
+  bytes: number;
+  points: {
+    t: string;
+    requests: number;
+    s2xx: number;
+    s3xx: number;
+    s4xx: number;
+    s5xx: number;
+    bytes: number;
+    rt_p50: number | null;
+    rt_p95: number | null;
+    rt_p99: number | null;
+    urt_p50: number | null;
+    urt_p95: number | null;
+    urt_p99: number | null;
+  }[];
+  /** "_": the catch-all server block; "": lines no block can be told from. */
+  vhosts: { vhost: string; requests: number; s4xx: number; s5xx: number; bytes: number; rt_p95: number | null; last_minute: string }[];
+  errors: { vhost: string; level: string; message: string; count: number; first_at: string; last_at: string }[];
+}
+
+export interface NginxLogLine {
+  time: string;
+  id: string;
+  kind: "access" | "error";
+  file: string;
+  vhost: string;
+  remote_addr: string;
+  method: string;
+  uri: string;
+  status: number | null;
+  bytes: number | null;
+  request_ms: number | null;
+  upstream_ms: number | null;
+  level: string;
+  message: string;
+  line: string;
+}
+
+export interface NginxLogPage {
+  range: string;
+  bucket: string;
+  from: string;
+  to: string;
+  lines: NginxLogLine[];
+  next: string | null;
+  /** First page only: every match over the range. */
+  total?: number;
+  histogram?: { t: string; total: number; status_4xx: number; status_5xx: number; errors: number }[];
+}
+
 export interface VulnGroup {
   id: string;
   display: string;

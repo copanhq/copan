@@ -22,6 +22,8 @@ import (
 	"github.com/copanhq/copan/internal/agent/host"
 	"github.com/copanhq/copan/internal/agent/lockfile"
 	"github.com/copanhq/copan/internal/agent/metrics"
+	"github.com/copanhq/copan/internal/agent/nginx"
+	"github.com/copanhq/copan/internal/agent/nginxlog"
 )
 
 var boot = time.Date(2026, 9, 11, 11, 43, 27, 0, time.UTC)
@@ -70,6 +72,8 @@ func fullSite() discover.Site {
 		}},
 		NginxFiles:  []string{"/etc/nginx/sites-enabled/market.example.com.conf"},
 		ModSecurity: &discover.ModSecurity{Mode: discover.WafDetectionOnly, CRS: true, Exceptions: []string{"location /api/: off"}},
+		AccessLogs:  []nginx.AccessLog{{Path: "/var/log/nginx/market.access.log", Format: nginx.LogFormat{Name: "main", Escape: "json", Format: `{"s":"$status"}`}}},
+		ErrorLogs:   []nginx.ErrorLog{{Path: "/var/log/nginx/market.error.log", Level: "warn"}},
 		Warnings:    []string{"something odd"},
 	}
 }
@@ -327,5 +331,37 @@ func TestAppHealth(t *testing.T) {
 	}
 	if b.GetStatus() != agentv1.HealthStatus_HEALTH_STATUS_UNREACHABLE || b.GetError() != "connection refused" || b.GetSchedulerLastRunAt() != nil {
 		t.Errorf("second = %v", b)
+	}
+}
+
+func TestNginxLogsComplete(t *testing.T) {
+	min := time.Date(2026, 11, 17, 10, 41, 0, 0, time.UTC)
+	rt, ut := 1520.5, 1500.0
+	s := nginxlog.Sample{
+		Traffic: []nginxlog.Traffic{{
+			VHost: "shop.example.com", Minute: min, Requests: 10, S2xx: 6, S3xx: 1, S4xx: 2, S5xx: 1, Bytes: 4096,
+			RequestTime:  &nginxlog.Latency{Count: 10, P50: 12, P95: 80, P99: 1500},
+			UpstreamTime: &nginxlog.Latency{Count: 4, P50: 10, P95: 70, P99: 1490},
+		}},
+		// One line with every field, access and error ones: the mapping is what's checked.
+		Files: []nginxlog.File{{Path: "/var/log/nginx/error.log", Kind: "error", Lines: []nginxlog.Line{{
+			ID: 42, Time: min, Text: "raw", VHost: "shop.example.com",
+			RemoteAddr: "203.0.113.7", Method: "POST", URI: "/checkout?x=1", Status: 502, Bytes: 10, HasBytes: true,
+			RequestMS: &rt, UpstreamMS: &ut, Level: "crit", Message: "connect() failed",
+		}}}},
+	}
+	requireNoZero(t, "nginxlog.Sample", reflect.ValueOf(s))
+	env, err := Envelope(s, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := env.GetNginxLogs()
+	requireAllSet(t, "NginxLogSample", p.ProtoReflect())
+	if tr := p.GetTraffic()[0]; tr.GetStatus_5Xx() != 1 || tr.GetRequestTime().GetP99Ms() != 1500 || !tr.GetMinute().AsTime().Equal(min) {
+		t.Errorf("traffic = %v", tr)
+	}
+	f := p.GetFiles()[0]
+	if l := f.GetLines()[0]; f.GetKind() != agentv1.NginxLogKind_NGINX_LOG_KIND_ERROR || l.GetStatus() != 502 || l.GetRequestTimeMs() != rt || l.GetId() != 42 || l.GetBytes() != 10 {
+		t.Errorf("file = %v", f)
 	}
 }

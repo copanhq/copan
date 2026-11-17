@@ -14,8 +14,12 @@ import (
 
 // Config is the part of an nginx configuration that matters for site discovery.
 type Config struct {
-	Servers   []Server            `json:"servers"`
-	Upstreams map[string]Upstream `json:"upstreams"`
+	Servers    []Server             `json:"servers"`
+	Upstreams  map[string]Upstream  `json:"upstreams"`
+	LogFormats map[string]LogFormat `json:"log_formats,omitempty"` // http-level log_format, by name
+	// The main level's error_log (nginx's own errors, not tied to a server
+	// block); nginx's default when not set.
+	ErrorLogs []ErrorLog `json:"error_logs,omitempty"`
 }
 
 // Upstream is an http-level upstream block.
@@ -41,6 +45,14 @@ type Server struct {
 	// their own (nested locations inherit from the enclosing one).
 	ModSecurity     ModSecurity   `json:"modsecurity,omitzero"`
 	ModSecLocations []ModSecurity `json:"modsecurity_locations,omitempty"`
+
+	// Where the block logs, inherited levels and nginx defaults resolved.
+	// Empty AccessLogs: "access_log off".
+	AccessLogs []AccessLog `json:"access_logs,omitempty"`
+	ErrorLogs  []ErrorLog  `json:"error_logs,omitempty"`
+	// Logs that locations (and ifs) inside the block set for themselves.
+	LocationAccessLogs []AccessLog `json:"location_access_logs,omitempty"`
+	LocationErrorLogs  []ErrorLog  `json:"location_error_logs,omitempty"`
 }
 
 // ModSecurity is the ModSecurity-nginx connector configuration at one level.
@@ -96,13 +108,22 @@ var backendKinds = map[string]string{
 // Servers inside stream/mail and "server" lines inside upstream blocks are
 // not websites and are ignored.
 func Extract(dirs []*Directive) (Config, []Warning) {
-	e := &extractor{cfg: Config{Servers: []Server{}, Upstreams: map[string]Upstream{}}}
+	e := &extractor{cfg: Config{Servers: []Server{}, Upstreams: map[string]Upstream{}, LogFormats: map[string]LogFormat{}}}
 
 	var https []*Directive
 	for _, d := range dirs {
 		if d.Name == "http" && d.IsBlock() {
 			https = append(https, d)
 		}
+	}
+	mainLogs := e.levelLogs(dirs)
+	mainLogs.access = nil // not allowed outside http
+	e.cfg.ErrorLogs = mainLogs.errors
+	if e.cfg.ErrorLogs == nil {
+		e.cfg.ErrorLogs = []ErrorLog{{Path: DefaultErrorLog, Level: "error"}}
+	}
+	for _, h := range https {
+		e.logFormats(h.Block)
 	}
 	// Upstreams first: a server may reference one defined later or in another file.
 	for _, h := range https {
@@ -114,9 +135,10 @@ func Extract(dirs []*Directive) (Config, []Warning) {
 	}
 	for _, h := range https {
 		ms, _ := e.modsec(ModSecurity{}, h.Block)
+		hl := e.levelLogs(h.Block).inherit(mainLogs)
 		for _, d := range h.Block {
 			if d.Name == "server" && d.IsBlock() {
-				e.cfg.Servers = append(e.cfg.Servers, e.server(d, ms))
+				e.cfg.Servers = append(e.cfg.Servers, e.server(d, ms, hl))
 			}
 		}
 	}
@@ -187,7 +209,7 @@ func (e *extractor) upstream(d *Directive) {
 	e.cfg.Upstreams[name] = u
 }
 
-func (e *extractor) server(d *Directive, httpMS ModSecurity) Server {
+func (e *extractor) server(d *Directive, httpMS ModSecurity, httpLogs logs) Server {
 	s := Server{
 		Names:    []string{},
 		Listens:  []Listen{},
@@ -197,6 +219,7 @@ func (e *extractor) server(d *Directive, httpMS ModSecurity) Server {
 		Line:     d.Line,
 	}
 	s.ModSecurity, _ = e.modsec(httpMS, d.Block)
+	s.AccessLogs, s.ErrorLogs = serverLogs(e.levelLogs(d.Block), httpLogs)
 	e.walk(&s, d.Block, "", true, s.ModSecurity)
 	if len(s.Listens) == 0 {
 		s.Listens = append(s.Listens, Listen{Addr: "*:80", Port: 80}) // nginx default
@@ -240,10 +263,12 @@ func (e *extractor) walk(s *Server, dirs []*Directive, loc string, top bool, ms 
 					lms.Location = l
 					s.ModSecLocations = append(s.ModSecLocations, lms)
 				}
+				e.locationLogs(s, d.Block)
 				e.walk(s, d.Block, l, false, lms)
 			}
 		default:
 			if d.IsBlock() { // if, limit_except
+				e.locationLogs(s, d.Block)
 				e.walk(s, d.Block, loc, false, ms)
 			}
 		}

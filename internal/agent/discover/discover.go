@@ -50,6 +50,8 @@ type Options struct {
 type Result struct {
 	Sites    []Site   `json:"sites"`
 	Warnings []string `json:"warnings"` // host-level: nginx parse problems etc.
+	// The nginx configuration the sites came from; zero when there is none.
+	Nginx nginx.Config `json:"-"`
 }
 
 type Site struct {
@@ -69,7 +71,10 @@ type Site struct {
 
 	NginxFiles  []string     `json:"nginx_files,omitempty"`
 	ModSecurity *ModSecurity `json:"modsecurity,omitempty"` // nil when no nginx server block serves the site
-	Warnings    []string     `json:"warnings"`
+	// Logs of the site's server blocks (package nginxlog tails them).
+	AccessLogs []nginx.AccessLog `json:"access_logs,omitempty"`
+	ErrorLogs  []nginx.ErrorLog  `json:"error_logs,omitempty"`
+	Warnings   []string          `json:"warnings"`
 
 	hints   []string // reasons the path is unknown; dropped if an override sets it
 	blocked bool     // Path is set but the agent may not read it: skip probes that would only repeat that
@@ -95,6 +100,7 @@ func Discover(fsys fs.FS, opts Options) (Result, error) {
 		return Result{}, err
 	default:
 		cfg, ew := nginx.Extract(dirs)
+		res.Nginx = cfg
 		for _, w := range slices.Concat(pw, ew) {
 			res.Warnings = append(res.Warnings, w.String())
 		}
@@ -202,6 +208,8 @@ func (d *discoverer) addServer(srv nginx.Server) {
 		s.Domains = appendUnique(s.Domains, domains...)
 		s.Patterns = appendUnique(s.Patterns, patterns...)
 		s.NginxFiles = appendUnique(s.NginxFiles, srv.File)
+		s.AccessLogs = appendUnique(s.AccessLogs, srv.AccessLogs...)
+		s.ErrorLogs = appendUnique(s.ErrorLogs, srv.ErrorLogs...)
 		s.ModSecurity = mergeModSec(s.ModSecurity, ms)
 		for _, b := range a.backends {
 			if !slices.Contains(s.Backends, b) {
@@ -495,7 +503,7 @@ func isLoopbackName(n string) bool {
 	return false
 }
 
-func appendUnique(dst []string, vals ...string) []string {
+func appendUnique[T comparable](dst []T, vals ...T) []T {
 	for _, v := range vals {
 		if !slices.Contains(dst, v) {
 			dst = append(dst, v)

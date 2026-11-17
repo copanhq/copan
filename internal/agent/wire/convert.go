@@ -16,6 +16,7 @@ import (
 	"github.com/copanhq/copan/internal/agent/host"
 	"github.com/copanhq/copan/internal/agent/lockfile"
 	"github.com/copanhq/copan/internal/agent/metrics"
+	"github.com/copanhq/copan/internal/agent/nginxlog"
 )
 
 // Metrics converts a resource sample. The sample time goes into
@@ -102,6 +103,12 @@ func site(s discover.Site) *agentv1.Site {
 	}
 	for i, b := range s.Backends {
 		out.Backends[i] = &agentv1.Backend{Kind: BackendKind(b.Kind), Addr: b.Addr}
+	}
+	for _, a := range s.AccessLogs {
+		out.AccessLogs = append(out.AccessLogs, &agentv1.NginxAccessLog{Path: a.Path, Format: a.Format.Name})
+	}
+	for _, e := range s.ErrorLogs {
+		out.ErrorLogs = append(out.ErrorLogs, &agentv1.NginxErrorLog{Path: e.Path, Level: e.Level})
 	}
 	if m := s.ModSecurity; m != nil {
 		out.Modsecurity = &agentv1.ModSecurity{Mode: WafMode(m.Mode), Crs: m.CRS, Exceptions: m.Exceptions}
@@ -209,4 +216,48 @@ func AppHealth(s apphealth.Sample) *agentv1.AppHealthSample {
 		out.Sites[i] = h
 	}
 	return out
+}
+
+// NginxLogs converts a log collection.
+func NginxLogs(s nginxlog.Sample) *agentv1.NginxLogSample {
+	out := &agentv1.NginxLogSample{
+		Traffic: make([]*agentv1.NginxTraffic, len(s.Traffic)),
+		Files:   make([]*agentv1.NginxLogFile, len(s.Files)),
+	}
+	for i, t := range s.Traffic {
+		out.Traffic[i] = &agentv1.NginxTraffic{
+			Vhost: t.VHost, Minute: timestamppb.New(t.Minute),
+			Requests: t.Requests, Status_2Xx: t.S2xx, Status_3Xx: t.S3xx, Status_4Xx: t.S4xx, Status_5Xx: t.S5xx,
+			Bytes: t.Bytes, RequestTime: latency(t.RequestTime), UpstreamTime: latency(t.UpstreamTime),
+		}
+	}
+	for i, f := range s.Files {
+		kind := agentv1.NginxLogKind_NGINX_LOG_KIND_ACCESS
+		if f.Kind == "error" {
+			kind = agentv1.NginxLogKind_NGINX_LOG_KIND_ERROR
+		}
+		pf := &agentv1.NginxLogFile{Path: f.Path, Kind: kind, Lines: make([]*agentv1.NginxLogLine, len(f.Lines))}
+		for j, l := range f.Lines {
+			pl := &agentv1.NginxLogLine{
+				Id: l.ID, Time: timestamppb.New(l.Time), Text: l.Text, Vhost: l.VHost,
+				RemoteAddr: l.RemoteAddr, Method: l.Method, Uri: l.URI, Status: u32(l.Status),
+				RequestTimeMs: l.RequestMS, UpstreamTimeMs: l.UpstreamMS,
+				Level: l.Level, Message: l.Message,
+			}
+			if l.HasBytes {
+				b := uint64(max(l.Bytes, 0))
+				pl.Bytes = &b
+			}
+			pf.Lines[j] = pl
+		}
+		out.Files[i] = pf
+	}
+	return out
+}
+
+func latency(l *nginxlog.Latency) *agentv1.Latency {
+	if l == nil {
+		return nil
+	}
+	return &agentv1.Latency{Count: l.Count, P50Ms: l.P50, P95Ms: l.P95, P99Ms: l.P99}
 }

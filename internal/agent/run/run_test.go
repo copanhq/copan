@@ -232,3 +232,41 @@ func TestInventoryCollector(t *testing.T) {
 		t.Error("cancelled ctx must not start a scan")
 	}
 }
+
+// committing returns nil (nothing to send) on odd calls and counts commits.
+type committing struct {
+	fakeCollector
+	commits atomic.Int32
+}
+
+func (c *committing) Collect(ctx context.Context) (any, error) {
+	if c.calls.Load()%2 == 0 {
+		c.calls.Add(1)
+		return nil, nil
+	}
+	return c.fakeCollector.Collect(ctx)
+}
+
+func (c *committing) Commit() { c.commits.Add(1) }
+
+func TestCommitAfterEnqueue(t *testing.T) {
+	c := &committing{fakeCollector: fakeCollector{name: "logs", interval: time.Millisecond}}
+	q := &fakeQueue{}
+	stop := start(t, &Agent{Collectors: []collect.Collector{c}, Queue: q, MinInterval: time.Millisecond})
+	waitFor(t, "collections", func() bool { return c.calls.Load() >= 6 })
+	stop()
+	// Every collection commits: queued ones after Put, empty ones directly;
+	// an empty one queues nothing.
+	if got, calls := c.commits.Load(), c.calls.Load(); got < calls-1 || q.len() > int(calls+1)/2 {
+		t.Errorf("%d calls, %d commits, %d queued", calls, got, q.len())
+	}
+
+	failing := &committing{fakeCollector: fakeCollector{name: "logs", interval: time.Millisecond}}
+	stop = start(t, &Agent{Collectors: []collect.Collector{failing}, Queue: &fakeQueue{err: errors.New("disk full")}, MinInterval: time.Millisecond})
+	waitFor(t, "collections", func() bool { return failing.calls.Load() >= 6 })
+	stop()
+	// Only the empty collections commit: a failed Put must leave the input unread.
+	if got, calls := failing.commits.Load(), failing.calls.Load(); got > (calls+1)/2 {
+		t.Errorf("enqueue failing: %d calls, %d commits", calls, got)
+	}
+}

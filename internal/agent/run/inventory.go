@@ -21,6 +21,7 @@ import (
 	"github.com/copanhq/copan/internal/agent/config"
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/lockfile"
+	"github.com/copanhq/copan/internal/agent/nginxlog"
 )
 
 const inventoryCheckInterval = 5 * time.Minute
@@ -71,6 +72,7 @@ func (i *Inventory) Collect(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	nginxlog.Annotate(i.FS, &res) // unreadable or unsplittable logs, on the site page
 
 	fp := &fingerprint{locks: map[string]string{}, nginx: nginx}
 	for _, s := range res.Sites {

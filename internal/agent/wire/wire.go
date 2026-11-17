@@ -12,6 +12,7 @@ import (
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
 	"github.com/copanhq/copan/internal/agent/metrics"
+	"github.com/copanhq/copan/internal/agent/nginxlog"
 	"github.com/oklog/ulid/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -28,6 +29,8 @@ func Envelope(v any, now time.Time) (*agentv1.Envelope, error) {
 		e.Payload = &agentv1.Envelope_Inventory{Inventory: Inventory(v)}
 	case apphealth.Sample:
 		e.Payload = &agentv1.Envelope_AppHealth{AppHealth: AppHealth(v)}
+	case nginxlog.Sample:
+		e.Payload = &agentv1.Envelope_NginxLogs{NginxLogs: NginxLogs(v)}
 	default:
 		return nil, fmt.Errorf("wire: unsupported payload %T", v)
 	}

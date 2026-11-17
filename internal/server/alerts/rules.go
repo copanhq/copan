@@ -52,6 +52,8 @@ func Defaults() []Rule {
 		AppUnhealthy{MinStreak: 2, Fresh: 5 * time.Minute},
 		FailedJobsGrowing{Window: time.Hour, Fresh: 5 * time.Minute},
 		SchedulerLate{After: 5 * time.Minute, Fresh: 5 * time.Minute},
+		// Minutes arrive about a minute after they end: 6m covers the last 5.
+		ServerErrorSpike{Window: 6 * time.Minute, MinRequests: 50, MinErrors: 10, Warn: 0.05, Critical: 0.25, Fresh: 5 * time.Minute},
 	}
 }
 

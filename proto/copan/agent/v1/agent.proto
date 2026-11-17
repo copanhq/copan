@@ -39,6 +39,7 @@ message Envelope {
     Host host = 11;
     Inventory inventory = 12;
     AppHealthSample app_health = 13;
+    NginxLogSample nginx_logs = 14;
   }
 }
 
@@ -276,6 +277,22 @@ message Site {
   repeated string warnings = 14;
   // Unset for sites not served by nginx (agent.yaml only) and from older agents.
   ModSecurity modsecurity = 15;
+  // Log files of the site's server blocks, which the agent tails (NginxLogSample).
+  repeated NginxAccessLog access_logs = 16;
+  repeated NginxErrorLog error_logs = 17;
+}
+
+message NginxAccessLog {
+  // "/var/log/nginx/shop.access.log".
+  string path = 1;
+  // The log_format name, "combined" by default.
+  string format = 2;
+}
+
+message NginxErrorLog {
+  string path = 1;
+  // The minimum level nginx writes, "error" by default.
+  string level = 2;
 }
 
 enum WafMode {
@@ -387,4 +404,91 @@ message HealthCheck {
   HealthStatus status = 2;
   string message = 3;
   uint32 duration_ms = 4;
+}
+
+// ---- nginx logs ----
+//
+// The agent tails every log file the nginx configuration writes (access and
+// error logs of every server block and location, and the main error log)
+// and sends each line, parsed, plus per-minute traffic of each virtual
+// host. Sent every 10s when there is something new, at most ~2 MiB of lines
+// per sample: a backlog takes several.
+
+message NginxLogSample {
+  repeated NginxTraffic traffic = 1;
+  repeated NginxLogFile files = 2;
+}
+
+// One virtual host, one minute of access log. Each minute is sent once,
+// after it ends; requests logged later for it count in the next minute
+// still open. A vhost with no requests in a minute has none.
+message NginxTraffic {
+  // The server block's first literal server_name ("_" for a catch-all
+  // block without one); "" for lines no block can be told from (a log
+  // shared by several blocks whose format has no $host).
+  string vhost = 1;
+  // Start of the minute (UTC, seconds = 0), from the log lines' own times.
+  google.protobuf.Timestamp minute = 2;
+  uint64 requests = 3;
+  uint64 status_2xx = 4;
+  uint64 status_3xx = 5;
+  uint64 status_4xx = 6;
+  uint64 status_5xx = 7;
+  // $body_bytes_sent (or $bytes_sent) summed; 0 when the format has neither.
+  uint64 bytes = 8;
+  // $request_time and $upstream_response_time; unset when the format lacks
+  // them or no request in the minute had one (static files: no upstream).
+  Latency request_time = 9;
+  Latency upstream_time = 10;
+}
+
+message Latency {
+  // How many requests the percentiles are over.
+  uint64 count = 1;
+  double p50_ms = 2;
+  double p95_ms = 3;
+  double p99_ms = 4;
+}
+
+enum NginxLogKind {
+  NGINX_LOG_KIND_UNSPECIFIED = 0;
+  NGINX_LOG_KIND_ACCESS = 1;
+  NGINX_LOG_KIND_ERROR = 2;
+}
+
+// Lines read from one log file, in file order.
+message NginxLogFile {
+  string path = 1;
+  NginxLogKind kind = 2;
+  repeated NginxLogLine lines = 3;
+}
+
+message NginxLogLine {
+  // Stable per line (the file's inode and the offset): a resent line is
+  // stored once.
+  fixed64 id = 1;
+  // From the line; lines without one (unparsable, continuation lines) take
+  // the previous line's, else the time of reading.
+  google.protobuf.Timestamp time = 2;
+  // The line as written, without "\n", at most 16 KiB, valid UTF-8.
+  string text = 3;
+  // As NginxTraffic.vhost.
+  string vhost = 4;
+
+  // Access lines. status 0: the line doesn't fit the file's log_format.
+  string remote_addr = 5;
+  string method = 6;
+  // $request_uri (with the query string), or the request line's target.
+  string uri = 7;
+  uint32 status = 8;
+  optional uint64 bytes = 9;
+  optional double request_time_ms = 10;
+  optional double upstream_time_ms = 11;
+
+  // Error lines: "debug" … "emerg". A line that isn't an entry of its own
+  // (continuation of a multi-line message) has the entry's level and no
+  // message.
+  string level = 12;
+  // Without nginx's pid/connection prefix and the ", client: ..." context.
+  string message = 13;
 }

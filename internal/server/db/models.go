@@ -6,6 +6,7 @@ package db
 
 import (
 	"encoding/json"
+	"net/netip"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -171,6 +172,45 @@ type Metric struct {
 	Name     string    `json:"name"`
 	Tag      string    `json:"tag"`
 	Value    float64   `json:"value"`
+}
+
+type NginxLog struct {
+	Time       time.Time     `json:"time"`
+	ServerID   int64         `json:"server_id"`
+	ID         int64         `json:"id"`
+	Kind       string        `json:"kind"`
+	File       string        `json:"file"`
+	Vhost      string        `json:"vhost"`
+	RemoteAddr *netip.Addr   `json:"remote_addr"`
+	Method     string        `json:"method"`
+	Uri        string        `json:"uri"`
+	Status     pgtype.Int2   `json:"status"`
+	Bytes      pgtype.Int8   `json:"bytes"`
+	RequestMs  pgtype.Float4 `json:"request_ms"`
+	UpstreamMs pgtype.Float4 `json:"upstream_ms"`
+	Level      string        `json:"level"`
+	Message    string        `json:"message"`
+	Line       string        `json:"line"`
+}
+
+type NginxTraffic struct {
+	Time      time.Time     `json:"time"`
+	ServerID  int64         `json:"server_id"`
+	Vhost     string        `json:"vhost"`
+	Requests  int32         `json:"requests"`
+	Status2xx int32         `json:"status_2xx"`
+	Status3xx int32         `json:"status_3xx"`
+	Status4xx int32         `json:"status_4xx"`
+	Status5xx int32         `json:"status_5xx"`
+	Bytes     int64         `json:"bytes"`
+	RtCount   pgtype.Int4   `json:"rt_count"`
+	RtP50     pgtype.Float4 `json:"rt_p50"`
+	RtP95     pgtype.Float4 `json:"rt_p95"`
+	RtP99     pgtype.Float4 `json:"rt_p99"`
+	UrtCount  pgtype.Int4   `json:"urt_count"`
+	UrtP50    pgtype.Float4 `json:"urt_p50"`
+	UrtP95    pgtype.Float4 `json:"urt_p95"`
+	UrtP99    pgtype.Float4 `json:"urt_p99"`
 }
 
 type Package struct {

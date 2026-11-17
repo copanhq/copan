@@ -28,6 +28,7 @@ import (
 	"github.com/copanhq/copan/internal/agent/discover"
 	"github.com/copanhq/copan/internal/agent/host"
 	"github.com/copanhq/copan/internal/agent/metrics"
+	"github.com/copanhq/copan/internal/agent/nginxlog"
 	"github.com/copanhq/copan/internal/agent/queue"
 	"github.com/copanhq/copan/internal/agent/run"
 	"github.com/copanhq/copan/internal/agent/sender"
@@ -184,6 +185,7 @@ func scan(ctx context.Context, stdout io.Writer, opts scanOptions) error {
 	if err != nil {
 		return err
 	}
+	nginxlog.Annotate(fsys, &res)
 
 	report := scanReport{
 		AgentVersion: version,
@@ -334,6 +336,11 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if p := apphealth.New(cfg.Sites, version); p != nil { // sites with a health_url
 		collectors = append(collectors, p)
 	}
+	// Tails every nginx log; offsets and open minutes in /var/lib/copan. With
+	// the queue half full (server unreachable) it stops reading: the log
+	// files hold the backlog better than the queue's drop policy.
+	collectors = append(collectors, &nginxlog.Collector{FS: fsys, Log: log,
+		Paused: func() bool { return q.Stats().Bytes > queue.DefaultMaxBytes/2 }})
 	a := &run.Agent{
 		Collectors:   collectors,
 		Queue:        q,

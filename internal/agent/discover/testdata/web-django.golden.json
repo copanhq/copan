@@ -23,6 +23,21 @@
       "modsecurity": {
         "mode": "off"
       },
+      "access_logs": [
+        {
+          "path": "/var/log/nginx/access.log",
+          "format": {
+            "name": "combined",
+            "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+          }
+        }
+      ],
+      "error_logs": [
+        {
+          "path": "/var/log/nginx/error.log",
+          "level": "error"
+        }
+      ],
       "warnings": [
         "no laravel/django/nextjs markers within 3 levels above alias /var/www/api/static/",
         "application path unknown: add a sites[] entry with domain and path to agent.yaml"
@@ -50,6 +65,21 @@
       "modsecurity": {
         "mode": "off"
       },
+      "access_logs": [
+        {
+          "path": "/var/log/nginx/access.log",
+          "format": {
+            "name": "combined",
+            "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+          }
+        }
+      ],
+      "error_logs": [
+        {
+          "path": "/var/log/nginx/error.log",
+          "level": "error"
+        }
+      ],
       "warnings": []
     },
     {
@@ -74,6 +104,21 @@
       "modsecurity": {
         "mode": "off"
       },
+      "access_logs": [
+        {
+          "path": "/var/log/nginx/access.log",
+          "format": {
+            "name": "combined",
+            "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+          }
+        }
+      ],
+      "error_logs": [
+        {
+          "path": "/var/log/nginx/error.log",
+          "level": "error"
+        }
+      ],
       "warnings": []
     }
   ],

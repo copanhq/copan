@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { byTag, TimeChart } from "@/components/charts";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
+import { NginxCard } from "@/components/nginx";
 import { AgentUpdateBadge, Meter, ServerStatusBadge, SeverityBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -286,6 +287,8 @@ export function ServerPage() {
           </CardContent>
         </Card>
       </div>
+
+      <NginxCard serverId={id!} range={range} />
 
       <Card className="mt-4">
         <CardHeader>

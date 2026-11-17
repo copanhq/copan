@@ -64,6 +64,8 @@ func (a *API) Handler() http.Handler {
 		r.Get("/servers", a.servers)
 		r.Get("/servers/{id}", a.server)
 		r.Get("/servers/{id}/metrics", a.serverMetrics)
+		r.Get("/servers/{id}/nginx", a.serverNginx)
+		r.Get("/servers/{id}/nginx/logs", a.serverNginxLogs)
 		r.Get("/sites", a.sites)
 		r.Get("/sites/{id}", a.site)
 		r.Get("/sites/{id}/deploys", a.siteDeploys)

@@ -21,7 +21,22 @@
         "backends": [],
         "redirect": "https://$host$request_uri",
         "file": "/etc/nginx/sites-enabled/00-redirect-https",
-        "line": 2
+        "line": 2,
+        "access_logs": [
+          {
+            "path": "/var/log/nginx/access.log",
+            "format": {
+              "name": "combined",
+              "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+            }
+          }
+        ],
+        "error_logs": [
+          {
+            "path": "/var/log/nginx/error.log",
+            "level": "error"
+          }
+        ]
       },
       {
         "names": [
@@ -58,7 +73,22 @@
           }
         ],
         "file": "/etc/nginx/sites-enabled/app.example.com",
-        "line": 6
+        "line": 6,
+        "access_logs": [
+          {
+            "path": "/var/log/nginx/access.log",
+            "format": {
+              "name": "combined",
+              "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+            }
+          }
+        ],
+        "error_logs": [
+          {
+            "path": "/var/log/nginx/error.log",
+            "level": "error"
+          }
+        ]
       },
       {
         "names": [
@@ -80,7 +110,22 @@
         "backends": [],
         "redirect": "https://example.com$request_uri",
         "file": "/etc/nginx/sites-enabled/example.com",
-        "line": 1
+        "line": 1,
+        "access_logs": [
+          {
+            "path": "/var/log/nginx/access.log",
+            "format": {
+              "name": "combined",
+              "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+            }
+          }
+        ],
+        "error_logs": [
+          {
+            "path": "/var/log/nginx/error.log",
+            "level": "error"
+          }
+        ]
       },
       {
         "names": [
@@ -109,7 +154,22 @@
         ],
         "backends": [],
         "file": "/etc/nginx/sites-enabled/example.com",
-        "line": 13
+        "line": 13,
+        "access_logs": [
+          {
+            "path": "/var/log/nginx/access.log",
+            "format": {
+              "name": "combined",
+              "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+            }
+          }
+        ],
+        "error_logs": [
+          {
+            "path": "/var/log/nginx/error.log",
+            "level": "error"
+          }
+        ]
       },
       {
         "names": [
@@ -140,7 +200,22 @@
           }
         ],
         "file": "/etc/nginx/sites-enabled/landing.example.com",
-        "line": 1
+        "line": 1,
+        "access_logs": [
+          {
+            "path": "/var/log/nginx/access.log",
+            "format": {
+              "name": "combined",
+              "format": "$remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\""
+            }
+          }
+        ],
+        "error_logs": [
+          {
+            "path": "/var/log/nginx/error.log",
+            "level": "error"
+          }
+        ]
       }
     ],
     "upstreams": {
@@ -152,7 +227,13 @@
         "file": "/etc/nginx/sites-enabled/app.example.com",
         "line": 1
       }
-    }
+    },
+    "error_logs": [
+      {
+        "path": "/var/log/nginx/error.log",
+        "level": "error"
+      }
+    ]
   },
   "warnings": null
 }
