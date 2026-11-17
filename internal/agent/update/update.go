@@ -52,9 +52,6 @@ var (
 	ErrSignature = errors.New("manifest signature does not verify with any release key")
 )
 
-// Keys returns the release public keys compiled into this build.
-func Keys() ([]ed25519.PublicKey, error) { return ParseKeys(releaseKeys) }
-
 // ParseKeys parses comma-separated base64 ed25519 public keys.
 func ParseKeys(s string) ([]ed25519.PublicKey, error) {
 	var keys []ed25519.PublicKey

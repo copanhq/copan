@@ -55,7 +55,7 @@ Commands:
   vulns      vulnerabilities across the fleet (vulns sync: ask OSV now)
   eol        end-of-life runtimes, frameworks and OSes (eol sync: refresh now)
   packages   where a package is used: packages --name laravel/framework
-  release    agent releases for self-update: release add [--latest] BINARY..., release list
+  release    agent releases for self-update: release add [--latest] v0.3.0 | BINARY..., release list
   version    print version
 
 Environment:
@@ -63,6 +63,8 @@ Environment:
   COPAN_LISTEN         listen address (default 127.0.0.1:8080; put nginx in front)
   COPAN_PUBLIC_URL     URL agents use, e.g. https://monitor.company.tm
   COPAN_DOWNLOAD_DIR   agent binaries for /download (default /var/lib/copan-server/dist)
+  COPAN_RELEASE_KEYS   release public keys for "release add" (default: the official ones)
+  COPAN_RELEASE_URL    where "release add VERSION" downloads from (default: GitHub releases)
 `
 
 // Agent inventories with thousands of packages per site are big; the agent

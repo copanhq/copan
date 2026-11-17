@@ -9,7 +9,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
+	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/copanhq/copan/internal/agent/update"
 	"github.com/copanhq/copan/internal/server/db"
@@ -37,12 +41,13 @@ func releaseAdd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	flags := flag.NewFlagSet("release add", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	latest := flags.Bool("latest", false, "also serve it as /download/copan-agent-linux-<arch> for install.sh")
-	pubs := flags.String("pub", "", "release public keys, comma-separated base64 (default: the keys compiled into this build)")
+	pubs := flags.String("pub", os.Getenv("COPAN_RELEASE_KEYS"), "release public keys, comma-separated base64 ($COPAN_RELEASE_KEYS; default: the official keys compiled into this build)")
+	from := flags.String("from", cmpOr(os.Getenv("COPAN_RELEASE_URL"), rollout.GitHubReleases), "where to download a release VERSION from ($COPAN_RELEASE_URL)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() == 0 {
-		return errors.New("release add: name the signed binaries, e.g. dist/copan-agent-linux-amd64 dist/copan-agent-linux-arm64")
+		return errors.New("release add: name a version (v0.3.0) or signed binaries (dist/copan-agent-linux-amd64 ...)")
 	}
 	keys, err := update.Keys()
 	if *pubs != "" {
@@ -52,14 +57,30 @@ func releaseAdd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		return err
 	}
 	if len(keys) == 0 {
-		return errors.New("release add: this build has no release keys to check signatures with; pass --pub")
+		return errors.New("release add: this build has no release keys to check signatures with; pass --pub or set COPAN_RELEASE_KEYS")
 	}
+
+	bins := flags.Args()
+	if v := strings.TrimPrefix(bins[0], "v"); len(bins) == 1 && update.ValidVersion(v) && !strings.ContainsRune(bins[0], os.PathSeparator) {
+		// A version: fetch it from the published release.
+		tmp, err := os.MkdirTemp("", "copan-release-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		fmt.Fprintf(stdout, "downloading v%s from %s\n", v, *from)
+		hc := &http.Client{Timeout: 10 * time.Minute, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
+		if bins, err = rollout.FetchRelease(ctx, hc, *from, v, tmp); err != nil {
+			return err
+		}
+	}
+
 	e, pool, err := open(ctx)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	rels, err := rollout.AddRelease(ctx, pool, rollout.AddOptions{DownloadDir: e.downloadDir, Keys: keys, Latest: *latest}, flags.Args())
+	rels, err := rollout.AddRelease(ctx, pool, rollout.AddOptions{DownloadDir: e.downloadDir, Keys: keys, Latest: *latest}, bins)
 	for _, r := range rels {
 		fmt.Fprintf(stdout, "added %s %s (%d bytes, sha256 %s)\n", r.Version, r.Arch, r.Size, r.SHA256)
 	}

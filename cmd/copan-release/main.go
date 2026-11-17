@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Shyhyyev Shyhy
 
-// Command copan-release signs copan-agent releases with the offline ed25519
-// key. Run it on the release machine, never on copan-server: the server only
-// relays what this writes (docs/agent-updates.md).
+// Command copan-release signs copan-agent releases with the ed25519 release
+// key. The release workflow runs it in CI with the key from a protected
+// GitHub environment; never on copan-server: the server only relays what this
+// writes (docs/agent-updates.md).
 package main
 
 import (
@@ -23,13 +24,14 @@ import (
 	"github.com/copanhq/copan/internal/agent/update"
 )
 
-const usage = `copan-release — sign copan-agent releases (offline)
+const usage = `copan-release — sign copan-agent releases
 
 Usage:
   copan-release keygen -out FILE
-      new signing key; FILE holds the private key (0600), the public key is
-      printed: put it in internal/agent/update/keys.go
-  copan-release sign -key FILE -version V BINARY...
+      new signing key; FILE holds the private key (0600): store it as the
+      COPAN_RELEASE_KEY secret of the "release" GitHub environment, then delete
+      it. The public key is printed: put it in internal/agent/update/keys.go
+  copan-release sign (-key FILE | -key-env VAR) -version V BINARY...
       write BINARY.manifest.json and BINARY.manifest.sig for each binary;
       the architecture comes from the name (copan-agent-linux-amd64) or -arch
   copan-release verify -pub KEYS BINARY...
@@ -92,7 +94,14 @@ func keygen(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "private key: %s (keep it offline, back it up)\npublic key:  %s\n", *out, base64.StdEncoding.EncodeToString(pub))
+	fmt.Fprintf(stdout, `private key: %s
+public key:  %s
+
+Next:
+  gh secret set COPAN_RELEASE_KEY --env release < %s
+  put the public key in internal/agent/update/keys.go and commit it
+  delete %s (or keep it offline as a backup)
+`, *out, base64.StdEncoding.EncodeToString(pub), *out, *out)
 	return nil
 }
 
@@ -108,9 +117,13 @@ func loadKey(path string) (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
+	return parseKey(string(data), path)
+}
+
+func parseKey(text, from string) (ed25519.PrivateKey, error) {
+	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("%s is not a copan-release key", path)
+		return nil, fmt.Errorf("%s is not a copan-release key", from)
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
@@ -120,19 +133,30 @@ var archFromName = regexp.MustCompile(`-linux-([a-z0-9]+)$`)
 func sign(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("sign", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	keyFile := flags.String("key", "", "private key file from keygen (required)")
+	keyFile := flags.String("key", "", "private key file from keygen")
+	keyEnv := flags.String("key-env", "", "environment variable holding the private key (CI)")
 	version := flags.String("version", "", "release version, as the binary prints it (required)")
 	arch := flags.String("arch", "", "GOARCH, when the file name doesn't end in -linux-<arch>")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *keyFile == "" || *version == "" || flags.NArg() == 0 {
-		return errors.New("sign: -key, -version and at least one binary are required")
+	if (*keyFile == "") == (*keyEnv == "") || *version == "" || flags.NArg() == 0 {
+		return errors.New("sign: one of -key or -key-env, -version and at least one binary are required")
 	}
 	if !update.ValidVersion(*version) {
 		return fmt.Errorf("sign: %q is not a semantic version", *version)
 	}
-	priv, err := loadKey(*keyFile)
+	var priv ed25519.PrivateKey
+	var err error
+	if *keyEnv != "" {
+		v := os.Getenv(*keyEnv)
+		if v == "" {
+			return fmt.Errorf("sign: $%s is empty", *keyEnv)
+		}
+		priv, err = parseKey(v, "$"+*keyEnv)
+	} else {
+		priv, err = loadKey(*keyFile)
+	}
 	if err != nil {
 		return err
 	}

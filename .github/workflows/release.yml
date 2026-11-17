@@ -1,0 +1,100 @@
+name: release
+
+# Push a tag like v0.3.0: builds copan-agent and copan-server for linux/amd64
+# and linux/arm64, signs the agents for self-update and publishes a GitHub
+# release. copan-server then imports it: `copan-server release add v0.3.0`.
+#
+# The signing key is the COPAN_RELEASE_KEY secret of the "release"
+# environment. Protect that environment (Settings → Environments → release):
+# required reviewers, and deployment tags limited to v*. Nobody else, and no
+# other workflow, can read the key. See docs/agent-updates.md.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build, sign, publish
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: version from the tag
+        id: v
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          if ! printf '%s' "$v" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::tag $GITHUB_REF_NAME is not v<semver>"
+            exit 1
+          fi
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+
+      # Agents built without the official key could never verify a release:
+      # better to fail here than to ship them.
+      - name: official release key is set
+        run: |
+          if grep -Eq '^var releaseKeys = ""' internal/agent/update/keys.go; then
+            echo "::error::internal/agent/update/keys.go has no release key; see docs/agent-updates.md"
+            exit 1
+          fi
+
+      - name: build
+        env:
+          CGO_ENABLED: "0"
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          (cd web && npm ci && npm run build)
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+              -o "dist/copan-agent-linux-$arch" ./cmd/copan-agent
+            GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+              -o "dist/copan-server-linux-$arch" ./cmd/copan-server
+          done
+          got=$(./dist/copan-agent-linux-amd64 version)
+          [ "$got" = "$VERSION" ] || { echo "::error::agent prints $got, want $VERSION"; exit 1; }
+
+      - name: sign the agents
+        env:
+          COPAN_RELEASE_KEY: ${{ secrets.COPAN_RELEASE_KEY }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          go run ./cmd/copan-release sign -key-env COPAN_RELEASE_KEY -version "$VERSION" \
+            dist/copan-agent-linux-amd64 dist/copan-agent-linux-arm64
+          # With the keys compiled into this commit: the secret and keys.go must match.
+          go run ./cmd/copan-release verify dist/copan-agent-linux-amd64 dist/copan-agent-linux-arm64
+
+      - name: checksums
+        working-directory: dist
+        run: |
+          for f in copan-agent-linux-amd64 copan-agent-linux-arm64 copan-server-linux-amd64 copan-server-linux-arm64; do
+            sha256sum "$f" >"$f.sha256"
+          done
+          ls -l
+
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" dist/*

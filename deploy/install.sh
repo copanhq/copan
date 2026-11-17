@@ -13,6 +13,9 @@
 #   --enroll TOKEN    one-time enrollment token; ignored if a token exists
 #   --binary PATH     install this binary instead of downloading it
 #   --groups LIST     extra groups for read access to app dirs, e.g. www-data,deploy
+#   --release-key KEY trust this release signing key instead of the official one
+#                     (repeat for several); for agents you build and sign yourself
+#   --no-self-update  trust no release key: upgrade only with this script
 #   --no-start        install, but don't enable or start the service
 #   --uninstall       stop and remove the service and binary (keeps config and data)
 #   --purge           with --uninstall: also remove /etc/copan, /var/lib/copan and the user
@@ -23,6 +26,7 @@ CONF_DIR=/etc/copan
 CONF=$CONF_DIR/agent.yaml
 STATE_DIR=/var/lib/copan
 TOKEN=$STATE_DIR/token
+RELEASE_KEYS=$CONF_DIR/release-keys
 UNIT=/etc/systemd/system/copan-agent.service
 UPDATE_PATH_UNIT=/etc/systemd/system/copan-agent-update.path
 UPDATE_UNIT=/etc/systemd/system/copan-agent-update.service
@@ -34,6 +38,8 @@ server=""
 enroll=""
 binary=""
 groups=""
+release_keys=""
+keys_set=0
 start=1
 uninstall=0
 purge=0
@@ -52,6 +58,9 @@ Upgrade (keeps config and token):
   --enroll TOKEN    one-time enrollment token; ignored if a token exists
   --binary PATH     install this binary instead of downloading it
   --groups LIST     extra groups for read access to app dirs, e.g. www-data,deploy
+  --release-key KEY trust this release signing key instead of the official one
+                    (repeat for several); for agents you build and sign yourself
+  --no-self-update  trust no release key: upgrade only with this script
   --no-start        install, but don't enable or start the service
   --uninstall       stop and remove the service and binary (keeps config and data)
   --purge           with --uninstall: also remove /etc/copan, /var/lib/copan and the user
@@ -67,6 +76,16 @@ while [ $# -gt 0 ]; do
 	--enroll) enroll=${2:?--enroll needs a token}; shift 2 ;;
 	--binary) binary=${2:?--binary needs a path}; shift 2 ;;
 	--groups) groups=${2:?--groups needs a list}; shift 2 ;;
+	--release-key)
+		k=${2:?--release-key needs a base64 public key}
+		# 32 bytes of base64: 43 characters and one "=".
+		printf '%s' "$k" | grep -Eq '^[A-Za-z0-9+/]{43}=$' || die "--release-key: not a base64 ed25519 public key: $k"
+		release_keys="$release_keys$k
+"
+		keys_set=1
+		shift 2
+		;;
+	--no-self-update) release_keys=""; keys_set=1; shift ;;
 	--no-start) start=0; shift ;;
 	--uninstall) uninstall=1; shift ;;
 	--purge) purge=1; shift ;;
@@ -181,6 +200,25 @@ EOF
 	chown root:"$USER_NAME" "$CONF"
 	chmod 0640 "$CONF"
 	log "wrote $CONF"
+fi
+
+# Release keys: only with --release-key/--no-self-update; an upgrade keeps the
+# file, and without one the agent trusts the official keys compiled into it.
+# Root-owned and not writable by copan: a key here lets root install a binary.
+if [ "$keys_set" -eq 1 ]; then
+	{
+		echo "# Release signing keys copan-agent trusts for self-update, one per line."
+		echo "# Written by install.sh; empty = self-update off. See docs/agent-updates.md."
+		printf '%s' "$release_keys"
+	} >"$RELEASE_KEYS.tmp"
+	chown root:"$USER_NAME" "$RELEASE_KEYS.tmp"
+	chmod 0640 "$RELEASE_KEYS.tmp"
+	mv -f "$RELEASE_KEYS.tmp" "$RELEASE_KEYS"
+	if [ -n "$release_keys" ]; then
+		log "self-update trusts $(printf '%s' "$release_keys" | grep -c .) release key(s) from $RELEASE_KEYS"
+	else
+		log "self-update off ($RELEASE_KEYS is empty)"
+	fi
 fi
 
 if [ ! -s "$TOKEN" ]; then

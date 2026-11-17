@@ -63,6 +63,7 @@ Open these before you install. The dashboard itself loads nothing from third par
 | `hooks.slack.com` | 443 | Slack alerts | When an alert fires | Same |
 | Your SMTP server | 587, or 465 / 25 | Email alerts | When an alert fires | Same |
 | `events.pagerduty.com` or `api.opsgenie.com` (EU: `events.eu.pagerduty.com`, `api.eu.opsgenie.com`), or your webhook's host | 443 | Webhook alerts | When an alert fires | Same |
+| `github.com`, `objects.githubusercontent.com` | 443 | Signed agent releases (`copan-server release add v0.3.0`) | When you publish a release | Copy the release files over and pass them to `release add` instead |
 | `data.iana.org` | 443 | List of RDAP servers per TLD (`/rdap/dns.json`) | Daily | Domain checks show `unknown` |
 | `whois.iana.org` | 43 | Finds the WHOIS server for TLDs without RDAP | Once per TLD | Domain checks for those TLDs show `unknown` |
 | Your TLDs' RDAP servers | 443 | Domain expiry | Daily per domain | Domain checks show `unknown` |
@@ -86,7 +87,7 @@ RDAP and WHOIS servers depend on your domains. Common ones:
 
 The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host, run `whois -h whois.iana.org tm`. RDAP servers can redirect and nameservers differ per domain, so if you filter by hostname, the simplest rule is to allow outbound TCP 443, 80, 43 and 53, and UDP 53. DNS checks try UDP first and fall back to TCP. If something on the network answers DNS queries itself, DNS checks show `unknown` and say so, rather than reporting your domains as broken.
 
-`HTTPS_PROXY` is honoured for OSV, endoflife.date, the package registries, Telegram, Slack, webhooks and RDAP. Email goes directly to your SMTP server. Uptime, SSL and WHOIS always connect directly.
+`HTTPS_PROXY` is honoured for OSV, endoflife.date, the package registries, GitHub releases, Telegram, Slack, webhooks and RDAP. Email goes directly to your SMTP server. Uptime, SSL and WHOIS always connect directly.
 
 ### To the Çopan server (inbound)
 
@@ -266,14 +267,17 @@ The token works once and expires in 1 hour. Useful options:
 | Option | Meaning |
 | --- | --- |
 | `--groups www-data,deploy` | Extra groups, so the agent can read your app directories |
+| `--release-key KEY` | Trust your own release signing key instead of the official one (agents you build yourself) |
+| `--no-self-update` | Trust no release key: upgrade only with `install.sh` |
 | `--binary PATH` | Install a local binary instead of downloading it |
 | `--uninstall` | Remove the service and binary, keeping config and data |
 | `--uninstall --purge` | Also remove the config, data and `copan` user |
 
 To upgrade, run the same `curl … | sudo sh` without arguments, or roll out a
-signed release to the whole fleet from **Settings → Agent updates**: agents
-verify it against keys compiled into them, a canary goes first, and a version
-that doesn't come up is rolled back. See [docs/agent-updates.md](docs/agent-updates.md).
+signed release to the whole fleet: `copan-server release add v0.3.0`, then
+**Settings → Agent updates**. Agents verify every release against the release
+key, a canary goes first, and a version that doesn't come up is rolled back.
+See [docs/agent-updates.md](docs/agent-updates.md).
 
 ### Agent configuration
 

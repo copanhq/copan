@@ -697,3 +697,39 @@ func TestInstallStopsWithoutLosingState(t *testing.T) {
 		t.Error("ready file removed: a reboot could not resume")
 	}
 }
+
+func TestLoadKeys(t *testing.T) {
+	pub, _ := newKey(t)
+	pub2, _ := newKey(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "release-keys")
+
+	keys, fromFile, err := LoadKeys(path, true)
+	if err != nil || fromFile {
+		t.Fatalf("missing file: %v %v (compiled-in keys expected)", fromFile, err)
+	}
+
+	b64 := base64.StdEncoding.EncodeToString
+	os.WriteFile(path, []byte("# official\n"+b64(pub)+"\n\n"+b64(pub2)+"  # ours\n"), 0o644)
+	keys, fromFile, err = LoadKeys(path, false)
+	if err != nil || !fromFile || len(keys) != 2 || !keys[1].Equal(pub2) {
+		t.Fatalf("keys file: %d keys, %v %v", len(keys), fromFile, err)
+	}
+
+	os.WriteFile(path, []byte("# self-update off\n"), 0o644)
+	if keys, fromFile, err = LoadKeys(path, false); err != nil || !fromFile || len(keys) != 0 {
+		t.Errorf("empty file must trust nothing: %d keys, %v", len(keys), err)
+	}
+
+	os.WriteFile(path, []byte(b64(pub)+","+b64(pub2)+"\n"), 0o644)
+	if _, _, err := LoadKeys(path, false); err == nil {
+		t.Error("two keys on a line accepted")
+	}
+
+	if os.Geteuid() != 0 && runtime.GOOS != "windows" {
+		os.WriteFile(path, []byte(b64(pub)+"\n"), 0o644)
+		if _, _, err := LoadKeys(path, true); err == nil || !strings.Contains(err.Error(), "owned by root") {
+			t.Errorf("strict load of a file the agent user owns: %v", err)
+		}
+	}
+}

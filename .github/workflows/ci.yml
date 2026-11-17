@@ -241,8 +241,12 @@ jobs:
       # the agent must stay up and keep retrying registration.
       - name: install
         run: |
+          # A throwaway key: only checks that install.sh writes the keys file safely.
           sudo deploy/install.sh --server https://monitor.example.com --enroll enroll_ci \
-            --binary dist/copan-agent --groups www-data --no-start
+            --binary dist/copan-agent --groups www-data --no-start \
+            --release-key gWrRC4ysb9/gd+BVltCDLQm/Z6WpVdcgjEaG+wRqaQg=
+          test "$(sudo stat -c '%U:%G %a' /etc/copan/release-keys)" = "root:copan 640"
+          sudo grep -qx "gWrRC4ysb9/gd+BVltCDLQm/Z6WpVdcgjEaG+wRqaQg=" /etc/copan/release-keys
           sudo systemd-analyze verify /etc/systemd/system/copan-agent.service \
             /etc/systemd/system/copan-agent-update.path /etc/systemd/system/copan-agent-update.service
 

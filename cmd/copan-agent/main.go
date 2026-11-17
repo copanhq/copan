@@ -351,15 +351,18 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	return err
 }
 
-// newStager sets up self-update. Without release keys in the build it stays
-// off (Status is nil, offers are ignored) but still leaves the health marker,
-// so a root installer waiting on this binary can tell it works.
+// newStager sets up self-update with the keys this host trusts
+// (/etc/copan/release-keys, else the compiled-in official keys). Without any
+// it stays off (Status is nil, offers are ignored) but still leaves the health
+// marker, so a root installer waiting on this binary can tell it works.
 func newStager(cfg *config.Config, log *slog.Logger) *update.Stager {
-	keys, err := update.Keys()
-	if err != nil {
-		log.Error("self-update disabled: bad release keys in this build", "err", err)
-	}
-	if len(keys) == 0 && err == nil {
+	keys, fromFile, err := update.LoadKeys(update.DefaultKeysFile, true)
+	switch {
+	case err != nil:
+		log.Error("self-update disabled: cannot load release keys", "err", err)
+	case len(keys) == 0 && fromFile:
+		log.Info("self-update disabled by " + update.DefaultKeysFile + "; upgrade with install.sh")
+	case len(keys) == 0:
 		log.Info("self-update disabled: this build has no release keys; upgrade with install.sh")
 	}
 	return &update.Stager{
@@ -380,6 +383,7 @@ func cmdInstallUpdate(ctx context.Context, args []string, stderr io.Writer) erro
 	bin := flags.String("bin", "", "installed binary to replace (default: this executable)")
 	service := flags.String("service", "copan-agent.service", "systemd unit to restart")
 	timeout := flags.Duration("timeout", update.DefaultHealthTimeout, "how long the new agent has to report before rolling back")
+	keysFile := flags.String("keys-file", update.DefaultKeysFile, "trusted release keys; when missing, the keys compiled into this binary")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -393,7 +397,9 @@ func cmdInstallUpdate(ctx context.Context, args []string, stderr io.Writer) erro
 		}
 		*bin = exe
 	}
-	keys, err := update.Keys()
+	// Strict: the file must be root's alone, or the copan user could trust
+	// its own key and have root install anything.
+	keys, _, err := update.LoadKeys(*keysFile, true)
 	if err != nil {
 		return err
 	}
