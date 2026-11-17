@@ -667,6 +667,13 @@ SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
        coalesce(s.host->'nginx'->>'product', '')::text AS nginx_product,
        coalesce(s.host->'nginx'->>'version', '')::text AS nginx_version,
        coalesce((s.host->'nginx'->>'modsecurity')::boolean, false)::boolean AS modsecurity,
+       -- on: running with a jail; no_jails: running, bans nothing; unknown: no systemd state; "": not installed
+       (CASE WHEN s.host->'fail2ban' IS NULL THEN ''
+             WHEN coalesce(s.host->'fail2ban'->>'active', '') = '' THEN 'unknown'
+             WHEN s.host->'fail2ban'->>'active' <> 'active' THEN 'off'
+             WHEN jsonb_array_length(coalesce(s.host->'fail2ban'->'jails', '[]'::jsonb)) = 0 THEN 'no_jails'
+             ELSE 'on' END)::text AS fail2ban,
+       coalesce(s.host->'fail2ban'->>'version', '')::text AS fail2ban_version,
        (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL
           AND ($1::boolean OR x.id = ANY ($2::bigint[])))::int AS sites,
        (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical'
@@ -701,6 +708,8 @@ type ServersOverviewRow struct {
 	NginxProduct    string     `json:"nginx_product"`
 	NginxVersion    string     `json:"nginx_version"`
 	Modsecurity     bool       `json:"modsecurity"`
+	Fail2ban        string     `json:"fail2ban"`
+	Fail2banVersion string     `json:"fail2ban_version"`
 	Sites           int32      `json:"sites"`
 	Critical        int32      `json:"critical"`
 	Warning         int32      `json:"warning"`
@@ -738,6 +747,8 @@ func (q *Queries) ServersOverview(ctx context.Context, arg ServersOverviewParams
 			&i.NginxProduct,
 			&i.NginxVersion,
 			&i.Modsecurity,
+			&i.Fail2ban,
+			&i.Fail2banVersion,
 			&i.Sites,
 			&i.Critical,
 			&i.Warning,

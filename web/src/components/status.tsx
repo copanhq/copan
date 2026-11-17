@@ -3,7 +3,7 @@
 
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import type { AgentUpdateStatus, CheckStatus, EOLStatus, RolloutPhase, ServerStatus, WafMode } from "@/lib/types";
+import type { AgentUpdateStatus, CheckStatus, EOLStatus, Fail2banState, RolloutPhase, ServerStatus, WafMode } from "@/lib/types";
 
 const tone = {
   good: "bg-ok/15 text-[#13744C] border-ok/30",
@@ -59,6 +59,14 @@ export function WafBadge({ mode }: { mode: WafMode | "" }) {
   if (!mode) return <span className="text-muted-foreground">—</span>;
   const t = mode === "on" ? "good" : mode === "detection_only" ? "warn" : "muted";
   const text = { on: "on", detection_only: "detection only", off: "off" }[mode];
+  return <Pill t={t}>{text}</Pill>;
+}
+
+/** fail2ban state; not installed shows a dash. Installed but stopped is worse than no jails. */
+export function Fail2banBadge({ state }: { state: Fail2banState | "" }) {
+  if (!state) return <span className="text-muted-foreground">—</span>;
+  const t = state === "on" ? "good" : state === "no_jails" ? "warn" : state === "off" ? "bad" : "muted";
+  const text = { on: "on", no_jails: "no jails", off: "off", unknown: "unknown" }[state];
   return <Pill t={t}>{text}</Pill>;
 }
 

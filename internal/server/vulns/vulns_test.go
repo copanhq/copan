@@ -463,6 +463,11 @@ func TestEOL(t *testing.T) {
 			io.WriteString(w, `{"result": {"releases": [
 				{"name": "24.04", "releaseDate": "2024-04-25", "isLts": true, "isEol": false, "eolFrom": "2029-05-31", "latest": {"name": "24.04.3"}},
 				{"name": "20.04", "releaseDate": "2020-04-23", "isLts": true, "isEol": false, "eolFrom": "2027-01-15", "latest": null}]}}`)
+		case "/products/openssl/":
+			io.WriteString(w, `{"result": {"releases": [
+				{"name": "3.5", "releaseDate": "2025-04-08", "isLts": true, "isEol": false, "eolFrom": "2030-04-08", "latest": {"name": "3.5.4"}},
+				{"name": "3.0", "releaseDate": "2021-09-07", "isLts": true, "isEol": true, "eolFrom": "2026-09-07", "latest": {"name": "3.0.18"}},
+				{"name": "1.1.1", "releaseDate": "2018-09-11", "isLts": true, "isEol": true, "eolFrom": "2023-09-11", "latest": {"name": "1.1.1w"}}]}}`)
 		default:
 			http.NotFound(w, r) // other products: skipped with a warning
 		}
@@ -470,8 +475,17 @@ func TestEOL(t *testing.T) {
 	defer eol.Close()
 
 	ctx := context.Background()
+	// web-01: system OpenSSL 3.0, nginx (OpenResty-style) on its own 1.1.1.
+	// web-02: LibreSSL, not tracked: no server row at all.
+	if _, err := pool.Exec(ctx, `UPDATE servers SET host = host || '{"openssl": {"name": "openssl", "version": "3.0.13"},
+		"nginx": {"version": "1.25.3.2", "tls": {"name": "openssl", "version": "1.1.1w"}}}' WHERE name = 'web-01'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE servers SET host = '{"os": {"id": "darwin"}, "openssl": {"name": "libressl", "version": "3.3.6"}}' WHERE name = 'web-02'`); err != nil {
+		t.Fatal(err)
+	}
 	n, err := SyncEOL(ctx, pool, &EndOfLife{BaseURL: eol.URL, HTTP: eol.Client()}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil || n != 3 {
+	if err != nil || n != 4 {
 		t.Fatalf("sync: %d %v", n, err)
 	}
 
@@ -488,6 +502,8 @@ func TestEOL(t *testing.T) {
 	}
 	want := []string{
 		"web-01 Ubuntu 20.04.6 LTS Ubuntu 20.04=soon latest=24.04.3", // ends 2027-01-15: within 180 days
+		"web-01 Ubuntu 20.04.6 LTS OpenSSL 3.0=eol latest=3.5.4",
+		"web-01 Ubuntu 20.04.6 LTS OpenSSL (nginx) 1.1.1=eol latest=3.5.4",
 		"web-01 shop.example.com PHP 7.4=eol latest=8.4.14",
 		"web-01 shop.example.com Laravel 8=eol latest=12.36.1",
 		"web-02 crm.example.com PHP 8.3=supported latest=8.4.14",
@@ -502,10 +518,13 @@ func TestEOL(t *testing.T) {
 		comp Component
 		want string
 	}{
-		{Component{runtimeProducts["php"], "8.4.1"}, EOLSupported},   // major.minor from a full version
-		{Component{frameworkProducts["laravel"], "12.0.1"}, EOLSoon}, // falls back to major; ends 2027-02-24, within 180 days
-		{Component{runtimeProducts["php"], "5.6"}, EOLUnknown},       // cycle not listed
-		{Component{runtimeProducts["node"], "22.11"}, EOLUnknown},    // product not synced
+		{Component{Product: runtimeProducts["php"], Version: "8.4.1"}, EOLSupported},   // major.minor from a full version
+		{Component{Product: frameworkProducts["laravel"], Version: "12.0.1"}, EOLSoon}, // falls back to major; ends 2027-02-24, within 180 days
+		{Component{Product: runtimeProducts["php"], Version: "5.6"}, EOLUnknown},       // cycle not listed
+		{Component{Product: runtimeProducts["node"], Version: "22.11"}, EOLUnknown},    // product not synced
+		{Component{Product: opensslProduct, Version: "3.5.4"}, EOLSupported},
+		{Component{Product: opensslProduct, Version: "1.1.1f"}, EOLEnded},        // 1.x cycles are major.minor.patch, letter dropped
+		{Component{Product: opensslProduct, Version: "1.0.2k-fips"}, EOLUnknown}, // 1.0.2 not listed; must not match "1.0" or "1"
 	} {
 		if s := cat.Status(c.comp, now); s.Status != c.want {
 			t.Errorf("%s %s = %s, want %s", c.comp.Product.Slug, c.comp.Version, s.Status, c.want)

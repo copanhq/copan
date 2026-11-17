@@ -168,6 +168,23 @@ message Host {
   repeated string warnings = 17;
   // Unset when the machine has neither an nginx binary nor /etc/nginx/nginx.conf.
   Nginx nginx = 18;
+  // System TLS library, from `openssl version`. Unset when the CLI is not installed.
+  TlsLibrary openssl = 19;
+  // Unset when the machine has no fail2ban-client, /etc/fail2ban/jail.{conf,local} or fail2ban.service.
+  Fail2ban fail2ban = 20;
+}
+
+// fail2ban is "on" when active = "active" and jails is non-empty.
+message Fail2ban {
+  // From `fail2ban-client --version`: "1.0.2". "" when the client could not be run.
+  string version = 1;
+  // systemd ActiveState of fail2ban.service: "active", "inactive", "failed", ... "" without systemd.
+  string active = 2;
+  // systemd UnitFileState: "enabled", "disabled", "masked", ... (starts at boot or not).
+  string unit_file_state = 3;
+  // Jails enabled in jail.conf, jail.d/*.conf, jail.local, jail.d/*.local (fail2ban's override
+  // order), sorted. Read from the config: the control socket is root-only.
+  repeated string jails = 4;
 }
 
 message Nginx {
@@ -178,6 +195,22 @@ message Nginx {
   // The ModSecurity-nginx connector is loaded: `load_module ...ngx_http_modsecurity_module.so`
   // in the config, or compiled in (`--add-module=.../ModSecurity-nginx`).
   bool modsecurity = 3;
+  // From `nginx -V` "built with OpenSSL 3.0.13 30 Jan 2024 (running with ...)": what terminates
+  // TLS for the sites. Differs from Host.openssl for OpenResty and custom builds.
+  TlsLibrary tls = 4;
+}
+
+message TlsLibrary {
+  // "openssl", "libressl", "boringssl", "aws-lc". Lowercase; "openssl" matches the endoflife.date product.
+  string name = 1;
+  // Version loaded at run time: "3.0.13", "1.1.1w", "1.0.2k-fips". "" for BoringSSL, which has none.
+  string version = 2;
+  // Version compiled against, when it differs from the run-time one.
+  string built_version = 3;
+  // The dpkg/rpm package that provides this version: "libssl3t64 3.0.13-0ubuntu3.6",
+  // "openssl-libs 3.0.7-27.el9". Set: the distro backports fixes, upstream EOL doesn't apply
+  // while the OS is supported. "" for builds outside the package manager.
+  string package = 4;
 }
 
 // From /etc/os-release.

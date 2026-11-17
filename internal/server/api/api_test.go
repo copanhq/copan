@@ -300,6 +300,28 @@ func TestReadAPI(t *testing.T) {
 	if web01.Disk == nil || *web01.Disk != 88 || web01.CPU == nil || *web01.CPU != 40 || web01.Critical != 1 {
 		t.Errorf("summary = %+v (disk must be the fullest mount)", web01)
 	}
+	if web01.Fail2ban != "" {
+		t.Errorf("fail2ban without host.fail2ban = %q, want \"\"", web01.Fail2ban)
+	}
+
+	// Stored as protojson: empty jails is omitted, not [].
+	for f2b, want := range map[string]string{
+		`{"version": "1.0.2", "active": "active", "unitFileState": "enabled", "jails": ["sshd"]}`:     "on",
+		`{"version": "1.0.2", "active": "active", "unitFileState": "enabled"}`:                        "no_jails",
+		`{"version": "0.11.2", "active": "inactive", "unitFileState": "disabled", "jails": ["sshd"]}`: "off",
+		`{"version": "1.0.2", "active": "failed", "jails": ["sshd"]}`:                                 "off",
+		`{"jails": ["sshd"]}`: "unknown",
+	} {
+		e.exec(`UPDATE servers SET host = jsonb_set(host, '{fail2ban}', $2::jsonb) WHERE id = $1`, server, f2b)
+		var list []serverSummary
+		c.get("/servers", &list)
+		for _, s := range list {
+			if s.ID == server && (s.Fail2ban != want || s.Fail2banVer != fixtureVersion(f2b)) {
+				t.Errorf("fail2ban %s: summary %q %q, want %q", f2b, s.Fail2ban, s.Fail2banVer, want)
+			}
+		}
+	}
+	e.exec(`UPDATE servers SET host = host - 'fail2ban' WHERE id = $1`, server)
 
 	var sd struct {
 		Host struct {
@@ -308,10 +330,16 @@ func TestReadAPI(t *testing.T) {
 		}
 		Sites  []siteRow
 		Alerts []alertView
+		EOL    []eolView
 	}
+	e.exec(`UPDATE servers SET host = host || '{"openssl": {"name": "openssl", "version": "1.1.1f", "package": "libssl1.1 1.1.1f-1ubuntu2.24"}}' WHERE id = $1`, server)
+	e.exec(`INSERT INTO eol_cycles (product, cycle, eol_from, is_eol, latest, release_date, fetched_at) VALUES ('openssl', '1.1.1', '2023-09-11', true, '1.1.1w', '2018-09-11', now())`)
 	c.get(fmt.Sprintf("/servers/%d", server), &sd)
 	if sd.Host.Kernel != "6.8.0" || len(sd.Host.Services) != 1 || len(sd.Sites) != 1 || len(sd.Alerts) != 1 {
 		t.Errorf("server detail = %+v", sd)
+	}
+	if len(sd.EOL) != 1 || sd.EOL[0].Component != "OpenSSL 1.1.1" || sd.EOL[0].Status != "eol" || sd.EOL[0].Latest != "1.1.1w" || sd.EOL[0].Package != "libssl1.1 1.1.1f-1ubuntu2.24" {
+		t.Errorf("server eol = %+v", sd.EOL)
 	}
 	if code, _ := c.do("GET", "/servers/99999", nil); code != 404 {
 		t.Errorf("missing server: %d", code)
@@ -1053,4 +1081,11 @@ func TestSiteSBOM(t *testing.T) {
 	if code, _ := c.do("GET", "/sites/99999/sbom", nil); code != 404 {
 		t.Errorf("missing site: %d", code)
 	}
+}
+
+// fixtureVersion is the "version" of a fail2ban JSON fixture.
+func fixtureVersion(raw string) string {
+	var v struct{ Version string }
+	_ = json.Unmarshal([]byte(raw), &v)
+	return v.Version
 }

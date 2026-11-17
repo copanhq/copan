@@ -31,6 +31,8 @@ type serverSummary struct {
 	OS           string             `json:"os"`
 	Nginx        string             `json:"nginx"`       // "1.24.0", "openresty 1.25.3.1"; "" unknown
 	ModSecurity  bool               `json:"modsecurity"` // connector loaded
+	Fail2ban     string             `json:"fail2ban"`    // on | no_jails | off | unknown (no systemd state); "" not installed
+	Fail2banVer  string             `json:"fail2ban_version"`
 	AgentVersion string             `json:"agent_version"`
 	Update       *agentUpdateStatus `json:"update"` // nil: the agent can't update itself
 	LastSeenAt   *time.Time         `json:"last_seen_at"`
@@ -85,6 +87,7 @@ func (a *API) serverSummaries(r *http.Request, v view) ([]serverSummary, error) 
 		out = append(out, serverSummary{
 			ID: s.ID, Name: s.Name, Hostname: s.Hostname, OS: s.Os, AgentVersion: s.AgentVersion,
 			Nginx: nginxLabel(s.NginxProduct, s.NginxVersion), ModSecurity: s.Modsecurity,
+			Fail2ban: s.Fail2ban, Fail2banVer: s.Fail2banVersion,
 			Update:     updateStatus(s.UpdateState, s.UpdateVersion, s.UpdateError, s.UpdateChangedAt),
 			LastSeenAt: s.LastSeenAt, Status: st, Sites: s.Sites, Critical: s.Critical, Warning: s.Warning,
 			CPU: get(s.ID, "cpu.usage_pct"), Mem: get(s.ID, "mem.used_pct"), Disk: get(s.ID, "disk.used_pct"),
@@ -306,6 +309,11 @@ func (a *API) server(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	eol, _, err := vulns.ServerEOL(ctx, a.q, v.Scope, id, a.Now()) // OS and OpenSSL
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	host := json.RawMessage(srv.Host)
 	if len(host) == 0 {
 		host = json.RawMessage("null")
@@ -328,6 +336,7 @@ func (a *API) server(w http.ResponseWriter, r *http.Request) {
 		"sites":              live,
 		"metrics":            ms,
 		"alerts":             alerts,
+		"eol":                eolViews(eol.Statuses),
 	})
 }
 
@@ -516,12 +525,13 @@ type eolView struct {
 	Status    string     `json:"status"`
 	EOLFrom   *time.Time `json:"eol_from"`
 	Latest    string     `json:"latest"`
+	Package   string     `json:"package,omitempty"` // distro package: fixes backported, no alert while the OS is supported
 }
 
 func eolViews(st []vulns.Status) []eolView {
 	out := make([]eolView, len(st))
 	for i, s := range st {
-		out[i] = eolView{Component: s.Name(), Product: s.Product.Label, Version: s.Version, Cycle: s.Cycle, Status: s.Status, EOLFrom: s.EOLFrom, Latest: s.Latest}
+		out[i] = eolView{Component: s.Name(), Product: s.Product.Label, Version: s.Version, Cycle: s.Cycle, Status: s.Status, EOLFrom: s.EOLFrom, Latest: s.Latest, Package: s.Package}
 	}
 	return out
 }

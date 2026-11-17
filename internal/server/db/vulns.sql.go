@@ -241,7 +241,11 @@ const listServersOS = `-- name: ListServersOS :many
 SELECT id, name,
        coalesce(host->'os'->>'id', '')::text AS os_id,
        coalesce(host->'os'->>'versionId', '')::text AS os_version,
-       coalesce(host->'os'->>'prettyName', '')::text AS os_name
+       coalesce(host->'os'->>'prettyName', '')::text AS os_name,
+       (CASE WHEN host->'openssl'->>'name' = 'openssl' THEN coalesce(host->'openssl'->>'version', '') ELSE '' END)::text AS openssl_version,
+       coalesce(host->'openssl'->>'package', '')::text AS openssl_package,
+       (CASE WHEN host->'nginx'->'tls'->>'name' = 'openssl' THEN coalesce(host->'nginx'->'tls'->>'version', '') ELSE '' END)::text AS nginx_openssl_version,
+       coalesce(host->'nginx'->'tls'->>'package', '')::text AS nginx_openssl_package
 FROM servers WHERE host IS NOT NULL
   AND ($1::boolean OR EXISTS (SELECT 1 FROM sites x WHERE x.server_id = servers.id AND x.id = ANY ($2::bigint[])))
 ORDER BY name
@@ -253,14 +257,19 @@ type ListServersOSParams struct {
 }
 
 type ListServersOSRow struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	OsID      string `json:"os_id"`
-	OsVersion string `json:"os_version"`
-	OsName    string `json:"os_name"`
+	ID                  int64  `json:"id"`
+	Name                string `json:"name"`
+	OsID                string `json:"os_id"`
+	OsVersion           string `json:"os_version"`
+	OsName              string `json:"os_name"`
+	OpensslVersion      string `json:"openssl_version"`
+	OpensslPackage      string `json:"openssl_package"`
+	NginxOpensslVersion string `json:"nginx_openssl_version"`
+	NginxOpensslPackage string `json:"nginx_openssl_package"`
 }
 
-// OS from the latest host snapshot (protojson field names).
+// OS and OpenSSL from the latest host snapshot (protojson field names).
+// OpenSSL versions only when the library is OpenSSL itself.
 func (q *Queries) ListServersOS(ctx context.Context, arg ListServersOSParams) ([]ListServersOSRow, error) {
 	rows, err := q.db.Query(ctx, listServersOS, arg.AllSites, arg.SiteIds)
 	if err != nil {
@@ -276,6 +285,10 @@ func (q *Queries) ListServersOS(ctx context.Context, arg ListServersOSParams) ([
 			&i.OsID,
 			&i.OsVersion,
 			&i.OsName,
+			&i.OpensslVersion,
+			&i.OpensslPackage,
+			&i.NginxOpensslVersion,
+			&i.NginxOpensslPackage,
 		); err != nil {
 			return nil, err
 		}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -51,6 +52,9 @@ var (
 		"almalinux": {"almalinux", "AlmaLinux"}, "centos": {"centos", "CentOS"}, "rhel": {"rhel", "RHEL"},
 		"alpine": {"alpine-linux", "Alpine Linux"},
 	}
+	// The host's OpenSSL, and nginx's when it runs another one (OpenResty, custom builds).
+	opensslProduct      = Product{"openssl", "OpenSSL"}
+	nginxOpenSSLProduct = Product{"openssl", "OpenSSL (nginx)"}
 )
 
 // TrackedProducts are fetched from endoflife.date.
@@ -61,6 +65,7 @@ func TrackedProducts() []string {
 			out = append(out, p.Slug)
 		}
 	}
+	out = append(out, opensslProduct.Slug)
 	slices.Sort(out)
 	return out
 }
@@ -190,6 +195,9 @@ func pgDate(t *time.Time) pgtype.Date {
 type Component struct {
 	Product Product
 	Version string // as reported: 8.2, 3.12.8, 22.04, 11.31.0
+	// OS package providing it ("libssl3t64 3.0.13-0ubuntu3.6"): the distro
+	// backports fixes, so upstream EOL matters only once the OS is EOL too.
+	Package string
 }
 
 // Status of one component against endoflife.date.
@@ -228,8 +236,9 @@ func LoadCatalog(ctx context.Context, q *db.Queries) (*Catalog, error) {
 	return c, nil
 }
 
-// Status finds the component's release cycle: "major.minor" first (php 8.2,
-// django 5.2, ubuntu 22.04), then "major" (laravel 11, node 22, debian 12).
+// Status finds the component's release cycle: "major.minor.patch" for
+// OpenSSL 1.x (1.1.1w → 1.1.1), then "major.minor" (php 8.2, django 5.2,
+// ubuntu 22.04, openssl 3.0), then "major" (laravel 11, node 22, debian 12).
 func (c *Catalog) Status(comp Component, now time.Time) Status {
 	st := Status{Component: comp, Status: EOLUnknown}
 	cycles := c.cycles[comp.Product.Slug]
@@ -238,6 +247,11 @@ func (c *Catalog) Status(comp Component, now time.Time) Status {
 	}
 	parts := strings.Split(strings.TrimPrefix(comp.Version, "v"), ".")
 	var cands []string
+	if len(parts) >= 3 {
+		if patch := leadingDigits(parts[2]); patch != "" { // 2k-fips → 2
+			cands = append(cands, parts[0]+"."+parts[1]+"."+patch)
+		}
+	}
 	if len(parts) >= 2 {
 		cands = append(cands, parts[0]+"."+parts[1])
 	}
@@ -280,6 +294,35 @@ func SiteComponents(stack string, runtime map[string]string, frameworkVersion st
 		out = append(out, Component{Product: p, Version: frameworkVersion})
 	}
 	return out
+}
+
+// ServerComponents: a server's OS and OpenSSL, as far as tracked. nginx's
+// OpenSSL counts separately only when it is another version than the system's.
+func ServerComponents(s db.ListServersOSRow) []Component {
+	var out []Component
+	if c, ok := OSComponent(s.OsID, s.OsVersion); ok {
+		out = append(out, c)
+	}
+	if s.OpensslVersion != "" {
+		out = append(out, Component{Product: opensslProduct, Version: s.OpensslVersion, Package: s.OpensslPackage})
+	}
+	if v := s.NginxOpensslVersion; v != "" && v != s.OpensslVersion {
+		out = append(out, Component{Product: nginxOpenSSLProduct, Version: v, Package: s.NginxOpensslPackage})
+	}
+	return out
+}
+
+// IsOS: the component is the operating system itself.
+func (c Component) IsOS() bool {
+	return slices.Contains(slices.Collect(maps.Values(osProducts)), c.Product)
+}
+
+func leadingDigits(s string) string {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	return s[:i]
 }
 
 // OSComponent maps os-release ID/VERSION_ID to a product, if tracked.

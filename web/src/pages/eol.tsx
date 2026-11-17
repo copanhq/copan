@@ -65,6 +65,11 @@ export function EOLPage() {
                     </TableCell>
                     <TableCell className="font-medium">
                       {r.c.product} {r.c.version}
+                      {r.c.package && (
+                        <div className="text-xs font-normal text-muted-foreground" title="Distro package: security fixes are backported; no alert while the OS is supported">
+                          {r.c.package}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell>
                       {r.site_id ? (
@@ -72,7 +77,7 @@ export function EOLPage() {
                           {r.site}
                         </Link>
                       ) : (
-                        <span className="text-muted-foreground">operating system</span>
+                        <span className="text-muted-foreground">{r.c.product.startsWith("OpenSSL") ? "TLS library" : "operating system"}</span>
                       )}
                     </TableCell>
                     <TableCell>

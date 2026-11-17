@@ -48,8 +48,11 @@ func fullHost() host.Host {
 		Services:       []host.Service{{Unit: "gunicorn-portal.service", Active: "activating", Sub: "auto-restart", Restarts: 17}},
 		RebootRequired: true,
 		RebootPackages: []string{"linux-base"},
-		Nginx:          &host.Nginx{Product: "nginx", Version: "1.24.0", ModSecurity: true},
-		Warnings:       []string{"systemctl show: slow"},
+		Nginx: &host.Nginx{Product: "nginx", Version: "1.24.0", ModSecurity: true,
+			TLS: host.TLSLibrary{Name: "openssl", Version: "1.1.1k", BuiltVersion: "1.1.1f", Package: "openssl-libs 1.1.1k-12.el8_9"}},
+		OpenSSL:  &host.TLSLibrary{Name: "openssl", Version: "3.0.13", BuiltVersion: "3.0.2", Package: "libssl3t64 3.0.13-0ubuntu3.6"},
+		Fail2ban: &host.Fail2ban{Version: "1.0.2", Active: "active", UnitFileState: "enabled", Jails: []string{"nginx-http-auth", "sshd"}},
+		Warnings: []string{"systemctl show: slow"},
 	}
 }
 

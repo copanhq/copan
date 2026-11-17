@@ -37,24 +37,26 @@ import (
 const interval = 6 * time.Hour
 
 type Host struct {
-	Hostname       string    `json:"hostname"`
-	MachineID      string    `json:"machine_id,omitempty"` // stable across hostname changes
-	OS             OS        `json:"os"`
-	Kernel         string    `json:"kernel,omitempty"`
-	Arch           string    `json:"arch,omitempty"`
-	Virtualization string    `json:"virtualization,omitempty"` // kvm, xen, lxc, docker...; "" = bare metal or unknown
-	BootTime       time.Time `json:"boot_time,omitzero"`
-	Timezone       string    `json:"timezone,omitempty"`
-	CPU            CPU       `json:"cpu,omitzero"`
-	MemTotal       uint64    `json:"mem_total,omitempty"`
-	SwapTotal      uint64    `json:"swap_total,omitempty"`
-	Addrs          []string  `json:"addrs"`
-	Mounts         []Mount   `json:"mounts"`
-	Services       []Service `json:"services"`
-	RebootRequired bool      `json:"reboot_required"`
-	RebootPackages []string  `json:"reboot_packages,omitempty"` // what asked for the reboot (Debian/Ubuntu)
-	Nginx          *Nginx    `json:"nginx,omitempty"`           // nil: no nginx binary or config
-	Warnings       []string  `json:"warnings"`
+	Hostname       string      `json:"hostname"`
+	MachineID      string      `json:"machine_id,omitempty"` // stable across hostname changes
+	OS             OS          `json:"os"`
+	Kernel         string      `json:"kernel,omitempty"`
+	Arch           string      `json:"arch,omitempty"`
+	Virtualization string      `json:"virtualization,omitempty"` // kvm, xen, lxc, docker...; "" = bare metal or unknown
+	BootTime       time.Time   `json:"boot_time,omitzero"`
+	Timezone       string      `json:"timezone,omitempty"`
+	CPU            CPU         `json:"cpu,omitzero"`
+	MemTotal       uint64      `json:"mem_total,omitempty"`
+	SwapTotal      uint64      `json:"swap_total,omitempty"`
+	Addrs          []string    `json:"addrs"`
+	Mounts         []Mount     `json:"mounts"`
+	Services       []Service   `json:"services"`
+	RebootRequired bool        `json:"reboot_required"`
+	RebootPackages []string    `json:"reboot_packages,omitempty"` // what asked for the reboot (Debian/Ubuntu)
+	Nginx          *Nginx      `json:"nginx,omitempty"`           // nil: no nginx binary or config
+	OpenSSL        *TLSLibrary `json:"openssl,omitempty"`         // nil: no openssl CLI (or not Live)
+	Fail2ban       *Fail2ban   `json:"fail2ban,omitempty"`        // nil: no binary, config or unit
+	Warnings       []string    `json:"warnings"`
 }
 
 type OS struct {
@@ -95,6 +97,7 @@ var DefaultServices = []string{
 	"supervisor.service", "cron.service", // Laravel's scheduler runs from cron
 	"pm2-*.service", "gunicorn*.service", "uwsgi*.service",
 	"docker.service",
+	"fail2ban.service",
 }
 
 // Runner runs a command and returns its stdout. Swapped out in tests.
@@ -143,6 +146,9 @@ func (c *Collector) Host(ctx context.Context) (Host, error) {
 	h := Host{Addrs: []string{}, Mounts: []Mount{}, Services: []Service{}, Warnings: []string{}}
 	c.readFiles(&h)
 	c.readNginx(ctx, &h)
+	c.readOpenSSL(ctx, &h)
+	c.readSSLPackages(ctx, &h)
+	c.readFail2ban(ctx, &h)
 	if c.live {
 		c.readSystem(ctx, &h)
 		c.readServices(ctx, &h)

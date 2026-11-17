@@ -84,11 +84,16 @@ WHERE s.gone_at IS NULL AND (@all_sites::boolean OR s.id = ANY (@site_ids::bigin
 ORDER BY srv.name, s.id;
 
 -- name: ListServersOS :many
--- OS from the latest host snapshot (protojson field names).
+-- OS and OpenSSL from the latest host snapshot (protojson field names).
+-- OpenSSL versions only when the library is OpenSSL itself.
 SELECT id, name,
        coalesce(host->'os'->>'id', '')::text AS os_id,
        coalesce(host->'os'->>'versionId', '')::text AS os_version,
-       coalesce(host->'os'->>'prettyName', '')::text AS os_name
+       coalesce(host->'os'->>'prettyName', '')::text AS os_name,
+       (CASE WHEN host->'openssl'->>'name' = 'openssl' THEN coalesce(host->'openssl'->>'version', '') ELSE '' END)::text AS openssl_version,
+       coalesce(host->'openssl'->>'package', '')::text AS openssl_package,
+       (CASE WHEN host->'nginx'->'tls'->>'name' = 'openssl' THEN coalesce(host->'nginx'->'tls'->>'version', '') ELSE '' END)::text AS nginx_openssl_version,
+       coalesce(host->'nginx'->'tls'->>'package', '')::text AS nginx_openssl_package
 FROM servers WHERE host IS NOT NULL
   AND (@all_sites::boolean OR EXISTS (SELECT 1 FROM sites x WHERE x.server_id = servers.id AND x.id = ANY (@site_ids::bigint[])))
 ORDER BY name;

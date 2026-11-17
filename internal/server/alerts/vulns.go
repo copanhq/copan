@@ -118,8 +118,8 @@ func oneLine(s string, n int) string {
 	return s
 }
 
-// EOLSoftware: a site's runtime or framework, or a server's OS, past its end
-// of life (no more security fixes). One alert per site / per server.
+// EOLSoftware: a site's runtime or framework, or a server's OS or OpenSSL,
+// past its end of life (no more security fixes). One alert per site / per server.
 type EOLSoftware struct{}
 
 func (EOLSoftware) Name() string { return "eol" }
@@ -132,11 +132,10 @@ func (EOLSoftware) Evaluate(ctx context.Context, q *db.Queries, now time.Time) (
 	var out []Finding
 	for _, e := range fleet {
 		var names, details []string
-		for _, s := range e.Statuses {
-			if s.Status != vulns.EOLEnded {
-				continue
-			}
+		onlyOS := true
+		for _, s := range alertableEOL(e.Statuses) {
 			names = append(names, s.Name())
+			onlyOS = onlyOS && s.IsOS()
 			d := s.Name() + " is end-of-life"
 			if s.EOLFrom != nil {
 				d = fmt.Sprintf("%s reached end of life %s", s.Name(), s.EOLFrom.Format(time.DateOnly))
@@ -150,9 +149,13 @@ func (EOLSoftware) Evaluate(ctx context.Context, q *db.Queries, now time.Time) (
 			continue
 		}
 		f := Finding{Severity: notify.SeverityWarning, Detail: strings.Join(details, "\n"), ServerID: e.ServerID}
-		if e.SiteID == 0 {
+		if e.SiteID == 0 { // subject stays ":os" with OpenSSL in it: one alert per server
 			f.Subject = fmt.Sprintf("server:%d:os", e.ServerID)
-			f.Title = fmt.Sprintf("End-of-life OS on %s: %s", e.ServerName, strings.Join(names, ", "))
+			what := "OS"
+			if !onlyOS {
+				what = "system software"
+			}
+			f.Title = fmt.Sprintf("End-of-life %s on %s: %s", what, e.ServerName, strings.Join(names, ", "))
 		} else {
 			f.Subject = fmt.Sprintf("site:%d", e.SiteID)
 			f.Title = fmt.Sprintf("End-of-life software on %s: %s", e.Site, strings.Join(names, ", "))
@@ -160,6 +163,21 @@ func (EOLSoftware) Evaluate(ctx context.Context, q *db.Queries, now time.Time) (
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// alertableEOL: the ended statuses worth an alert. A distro-packaged OpenSSL
+// past upstream EOL still gets backported fixes while its OS is supported, so
+// it alerts only together with an ended OS. An untracked OS (not in
+// endoflife.date) gets the benefit of the doubt.
+func alertableEOL(st []vulns.Status) []vulns.Status {
+	osEnded := slices.ContainsFunc(st, func(s vulns.Status) bool { return s.IsOS() && s.Status == vulns.EOLEnded })
+	var out []vulns.Status
+	for _, s := range st {
+		if s.Status == vulns.EOLEnded && (s.Package == "" || osEnded) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func capitalize(s string) string {

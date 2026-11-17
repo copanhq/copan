@@ -9,6 +9,13 @@ SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
        coalesce(s.host->'nginx'->>'product', '')::text AS nginx_product,
        coalesce(s.host->'nginx'->>'version', '')::text AS nginx_version,
        coalesce((s.host->'nginx'->>'modsecurity')::boolean, false)::boolean AS modsecurity,
+       -- on: running with a jail; no_jails: running, bans nothing; unknown: no systemd state; "": not installed
+       (CASE WHEN s.host->'fail2ban' IS NULL THEN ''
+             WHEN coalesce(s.host->'fail2ban'->>'active', '') = '' THEN 'unknown'
+             WHEN s.host->'fail2ban'->>'active' <> 'active' THEN 'off'
+             WHEN jsonb_array_length(coalesce(s.host->'fail2ban'->'jails', '[]'::jsonb)) = 0 THEN 'no_jails'
+             ELSE 'on' END)::text AS fail2ban,
+       coalesce(s.host->'fail2ban'->>'version', '')::text AS fail2ban_version,
        (SELECT count(*) FROM sites x WHERE x.server_id = s.id AND x.gone_at IS NULL
           AND (@all_sites::boolean OR x.id = ANY (@site_ids::bigint[])))::int AS sites,
        (SELECT count(*) FROM alerts a WHERE a.server_id = s.id AND a.state = 'open' AND a.severity = 'critical'

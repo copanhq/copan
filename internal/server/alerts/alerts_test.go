@@ -265,10 +265,14 @@ func TestVulnAndEOLRules(t *testing.T) {
 		('php', '8.4', '2028-12-31', false, '8.4.14', '2024-11-21', now())`)
 	exec(t, w.pool, `UPDATE servers SET host = '{"os": {"id": "ubuntu", "versionId": "18.04", "prettyName": "Ubuntu 18.04.6 LTS"}}' WHERE id = $1`, w.silent)
 	exec(t, w.pool, `INSERT INTO eol_cycles (product, cycle, eol_from, is_eol, latest, release_date, fetched_at) VALUES
-		('ubuntu', '18.04', '2023-05-31', true, '18.04.6', '2018-04-26', now())`)
+		('ubuntu', '18.04', '2023-05-31', true, '18.04.6', '2018-04-26', now()),
+		('openssl', '1.1.1', '2023-09-11', true, '1.1.1w', '2018-09-11', now())`)
+	// busy: self-built OpenSSL, alerts. silent: distro OpenSSL, alerts only because Ubuntu 18.04 ended.
+	exec(t, w.pool, `UPDATE servers SET host = '{"openssl": {"name": "openssl", "version": "1.1.1f"}}' WHERE id = $1`, w.busy)
+	exec(t, w.pool, `UPDATE servers SET host = host || '{"openssl": {"name": "openssl", "version": "1.1.1", "package": "libssl1.1 1.1.1-1ubuntu2.1~18.04.23"}}' WHERE id = $1`, w.silent)
 
 	e := &Engine{Pool: w.pool, Rules: []Rule{VulnDirect{}, EOLSoftware{}}, Now: func() time.Time { return now }}
-	if sum, _ := evaluate(t, e); sum.Opened != 3 {
+	if sum, _ := evaluate(t, e); sum.Opened != 4 {
 		t.Fatalf("opened %+v", sum)
 	}
 	open, _ := db.New(w.pool).ListOpenAlerts(ctx)
@@ -289,8 +293,12 @@ func TestVulnAndEOLRules(t *testing.T) {
 	if site.Title != "End-of-life software on shop.example.com: PHP 7.4" || !strings.Contains(site.Detail, "reached end of life 2022-11-28 (latest: 8.4.14)") {
 		t.Errorf("site eol alert: %+v", site)
 	}
-	if os := got["eol server:"+strconv.FormatInt(w.silent, 10)+":os"]; os.Title != "End-of-life OS on web-silent: Ubuntu 18.04" {
+	if os := got["eol server:"+strconv.FormatInt(w.silent, 10)+":os"]; os.Title != "End-of-life system software on web-silent: Ubuntu 18.04, OpenSSL 1.1.1" {
 		t.Errorf("os eol alert: %+v", os)
+	}
+	if ssl := got["eol server:"+strconv.FormatInt(w.busy, 10)+":os"]; ssl.Title != "End-of-life system software on web-busy: OpenSSL 1.1.1" ||
+		!strings.Contains(ssl.Detail, "reached end of life 2023-09-11") {
+		t.Errorf("openssl eol alert: %+v", ssl)
 	}
 
 	// Muted fleet-wide: the alert resolves. The mute expires: it opens again.

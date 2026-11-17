@@ -8,13 +8,13 @@ import { Link, useParams } from "react-router";
 import { byTag, TimeChart } from "@/components/charts";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { NginxCard } from "@/components/nginx";
-import { AgentUpdateBadge, Meter, ServerStatusBadge, SeverityBadge } from "@/components/status";
+import { AgentUpdateBadge, EOLBadge, Fail2banBadge, Meter, ServerStatusBadge, SeverityBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { ago, bytes, date, rate, runtimeLabel, stackLabel } from "@/lib/format";
-import type { Host, MetricSeries, ServerDetail, ServerSummary } from "@/lib/types";
+import type { EOLComponent, Fail2banState, Host, MetricSeries, ServerDetail, ServerSummary, TlsLibrary } from "@/lib/types";
 
 export function ServersPage() {
   const q = useQuery({ queryKey: ["servers"], queryFn: () => api.get<ServerSummary[]>("/servers"), refetchInterval: 30_000 });
@@ -40,6 +40,7 @@ export function ServersPage() {
                   <TableHead>Status</TableHead>
                   <TableHead>OS</TableHead>
                   <TableHead>nginx</TableHead>
+                  <TableHead>fail2ban</TableHead>
                   <TableHead>Agent</TableHead>
                   <TableHead>CPU</TableHead>
                   <TableHead>Memory</TableHead>
@@ -70,6 +71,12 @@ export function ServersPage() {
                           ModSecurity
                         </Badge>
                       )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col items-start gap-1">
+                        <Fail2banBadge state={s.fail2ban} />
+                        {s.fail2ban_version && <span className="text-xs text-muted-foreground tabular-nums">{s.fail2ban_version}</span>}
+                      </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       <div className="flex flex-col items-start gap-1">
@@ -109,6 +116,72 @@ function nginxFact(n: Host["nginx"]): string {
   if (!n) return "";
   const v = n.version ? `${n.product && n.product !== "nginx" ? n.product : "nginx"} ${n.version}` : "nginx (version unknown)";
   return `${v} · ModSecurity ${n.modsecurity ? "loaded" : "not loaded"}`;
+}
+
+const tlsNames: Record<string, string> = { openssl: "OpenSSL", libressl: "LibreSSL", boringssl: "BoringSSL", "aws-lc": "AWS-LC" };
+
+function tlsLabel(l: TlsLibrary): string {
+  const name = tlsNames[l.name ?? ""] ?? l.name ?? "";
+  return [name, l.version, l.builtVersion && `(built ${l.builtVersion})`].filter(Boolean).join(" ");
+}
+
+/** dpkg/rpm package: the distro backports fixes, so upstream EOL is informational until the OS ends. */
+function TlsPackage({ l }: { l: TlsLibrary }) {
+  if (!l.package) return null;
+  return (
+    <span className="text-xs text-muted-foreground" title="Distro package: security fixes are backported; no alert while the OS is supported">
+      {l.package}
+    </span>
+  );
+}
+
+/** System OpenSSL, plus nginx's when it runs another one; EOL badges from the server's eol list. */
+function TlsFact({ host, eol }: { host: Host; eol: EOLComponent[] }) {
+  const sys = host.openssl;
+  const ngx = host.nginx?.tls;
+  const own = ngx?.name && (ngx.name !== sys?.name || ngx.version !== sys?.version) ? ngx : undefined;
+  if (!sys && !own) return <>—</>;
+  const badge = (product: string) => {
+    const c = eol.find((e) => e.product === product);
+    return c && <EOLBadge status={c.status} />;
+  };
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {sys && (
+        <>
+          {tlsLabel(sys)} {badge("OpenSSL")} <TlsPackage l={sys} />
+        </>
+      )}
+      {own && (
+        <>
+          <span className="text-muted-foreground">{sys ? "· nginx:" : "nginx:"}</span> {tlsLabel(own)} {badge("OpenSSL (nginx)")} <TlsPackage l={own} />
+        </>
+      )}
+    </span>
+  );
+}
+
+/** Same rule as the server list (queries/api.sql ServersOverview). */
+function fail2banState(f: NonNullable<Host["fail2ban"]>): Fail2banState {
+  if (!f.active) return "unknown";
+  if (f.active !== "active") return "off";
+  return f.jails?.length ? "on" : "no_jails";
+}
+
+function Fail2banFact({ f }: { f: Host["fail2ban"] }) {
+  if (!f) return <span className="text-muted-foreground">not installed</span>;
+  const jails = f.jails ?? [];
+  const boot = f.unitFileState && f.unitFileState !== "enabled" && f.unitFileState !== "static" ? `${f.unitFileState} at boot` : "";
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Fail2banBadge state={fail2banState(f)} />
+      {f.version ? `fail2ban ${f.version}` : "fail2ban (version unknown)"}
+      {boot && <span className="text-xs text-muted-foreground">· {boot}</span>}
+      <span className="text-xs text-muted-foreground" title="Jails enabled in jail.conf, jail.local and jail.d">
+        · {jails.length ? `jails: ${jails.join(", ")}` : "no jails enabled"}
+      </span>
+    </span>
+  );
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -247,6 +320,12 @@ export function ServerPage() {
                 <Fact label="Operating system">{h.os?.prettyName}</Fact>
                 <Fact label="Kernel">{h.kernel}</Fact>
                 <Fact label="Web server">{nginxFact(h.nginx)}</Fact>
+                <Fact label="TLS library">
+                  <TlsFact host={h} eol={q.data.eol ?? []} />
+                </Fact>
+                <Fact label="Fail2ban">
+                  <Fail2banFact f={h.fail2ban} />
+                </Fact>
                 <Fact label="CPU">{h.cpu?.model ? `${h.cpu.model} · ${h.cpu.threads ?? "?"} threads` : ""}</Fact>
                 <Fact label="Memory">{bytes(h.memTotal)}</Fact>
                 <Fact label="Swap">{bytes(h.swapTotal)}</Fact>

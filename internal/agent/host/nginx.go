@@ -20,9 +20,10 @@ const nginxConf = "/etc/nginx/nginx.conf"
 // Nginx is the web server build. Per-site ModSecurity state is inventory
 // (package discover); this only says whether the connector is loaded.
 type Nginx struct {
-	Product     string `json:"product,omitempty"` // nginx | openresty | angie; "" when the binary could not be run
-	Version     string `json:"version,omitempty"` // 1.24.0
-	ModSecurity bool   `json:"modsecurity"`       // ModSecurity-nginx connector loaded
+	Product     string     `json:"product,omitempty"` // nginx | openresty | angie; "" when the binary could not be run
+	Version     string     `json:"version,omitempty"` // 1.24.0
+	ModSecurity bool       `json:"modsecurity"`       // ModSecurity-nginx connector loaded
+	TLS         TLSLibrary `json:"tls,omitzero"`      // "built with" line; zero: built without SSL
 }
 
 // nginxBinaries are tried in order. The agent's PATH is /usr/sbin:/usr/bin:/sbin:/bin.
@@ -55,6 +56,7 @@ func (c *Collector) readNginx(ctx context.Context, h *Host) {
 			found = true
 			n.Product, n.Version = parseNginxVersion(out)
 			n.ModSecurity = n.ModSecurity || staticModSecurity(out)
+			n.TLS, _ = parseNginxTLS(out)
 			if n.Version == "" {
 				h.warn("nginx -V: unrecognized output %q", firstLine(out))
 			}

@@ -12,6 +12,8 @@ export interface User {
 }
 
 export type ServerStatus = "online" | "silent" | "pending";
+/** on: running with a jail; no_jails: running, bans nothing; unknown: no systemd state. */
+export type Fail2banState = "on" | "no_jails" | "off" | "unknown";
 export interface ServerSummary {
   id: number;
   name: string;
@@ -21,6 +23,9 @@ export interface ServerSummary {
   nginx: string;
   /** ModSecurity-nginx connector loaded. */
   modsecurity: boolean;
+  /** "" when fail2ban is not installed. */
+  fail2ban: Fail2banState | "";
+  fail2ban_version: string;
   agent_version: string;
   /** Self-update status; null when the agent can't update itself (old agent, or a build without release keys). */
   update: AgentUpdateStatus | null;
@@ -118,6 +123,7 @@ export interface EOLComponent {
   status: EOLStatus;
   eol_from: string | null;
   latest: string;
+  package?: string; // distro package: fixes backported, no alert while the OS is supported
 }
 
 export interface SiteRow {
@@ -177,8 +183,22 @@ export interface Host {
   services?: Service[];
   rebootRequired?: boolean;
   rebootPackages?: string[];
-  nginx?: { product?: string; version?: string; modsecurity?: boolean };
+  nginx?: { product?: string; version?: string; modsecurity?: boolean; tls?: TlsLibrary };
+  openssl?: TlsLibrary;
+  fail2ban?: Fail2ban;
   warnings?: string[];
+}
+export interface Fail2ban {
+  version?: string;
+  active?: string; // systemd ActiveState
+  unitFileState?: string; // enabled | disabled | masked ...
+  jails?: string[]; // enabled in the config; omitted when none
+}
+export interface TlsLibrary {
+  name?: string; // openssl | libressl | boringssl | aws-lc
+  version?: string;
+  builtVersion?: string;
+  package?: string; // "libssl3t64 3.0.13-0ubuntu3.6"; "" = not from dpkg/rpm
 }
 
 export interface ServerDetail {
@@ -189,6 +209,7 @@ export interface ServerDetail {
   sites: SiteRow[];
   metrics: { name: string; tag: string; value: number; time: string }[];
   alerts: Alert[];
+  eol: EOLComponent[]; // OS and OpenSSL
 }
 
 export interface Point {

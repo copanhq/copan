@@ -20,6 +20,8 @@ TLS SNI support enabled
 configure arguments: --with-cc-opt='-g -O2' --prefix=/usr/share/nginx --conf-path=/etc/nginx/nginx.conf --with-http_ssl_module --add-dynamic-module=/build/nginx/debian/modules/http-geoip2
 `
 
+var ubuntuTLS = TLSLibrary{Name: "openssl", Version: "3.0.13"}
+
 func nginxFS(loadModSec bool) fstest.MapFS {
 	fsys := fstest.MapFS{
 		"etc/nginx/nginx.conf": {Data: []byte("include /etc/nginx/modules-enabled/*.conf;\nevents {}\nhttp {}\n")},
@@ -42,11 +44,11 @@ func TestReadNginx(t *testing.T) {
 	}{
 		"ubuntu, connector loaded": {
 			fsys: nginxFS(true), live: true, out: ubuntuNginxV,
-			want: &Nginx{Product: "nginx", Version: "1.24.0", ModSecurity: true},
+			want: &Nginx{Product: "nginx", Version: "1.24.0", ModSecurity: true, TLS: ubuntuTLS},
 		},
 		"no connector": {
 			fsys: nginxFS(false), live: true, out: ubuntuNginxV,
-			want: &Nginx{Product: "nginx", Version: "1.24.0"},
+			want: &Nginx{Product: "nginx", Version: "1.24.0", TLS: ubuntuTLS},
 		},
 		"compiled in": {
 			fsys: fstest.MapFS{}, live: true,

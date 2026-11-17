@@ -68,9 +68,22 @@ func Host(h host.Host) *agentv1.Host {
 		out.Services[i] = &agentv1.Service{Unit: s.Unit, Active: s.Active, Sub: s.Sub, Restarts: u32(s.Restarts)}
 	}
 	if n := h.Nginx; n != nil {
-		out.Nginx = &agentv1.Nginx{Product: n.Product, Version: n.Version, Modsecurity: n.ModSecurity}
+		out.Nginx = &agentv1.Nginx{Product: n.Product, Version: n.Version, Modsecurity: n.ModSecurity, Tls: tlsLibrary(n.TLS)}
+	}
+	if l := h.OpenSSL; l != nil {
+		out.Openssl = tlsLibrary(*l)
+	}
+	if f := h.Fail2ban; f != nil {
+		out.Fail2Ban = &agentv1.Fail2Ban{Version: f.Version, Active: f.Active, UnitFileState: f.UnitFileState, Jails: f.Jails}
 	}
 	return out
+}
+
+func tlsLibrary(l host.TLSLibrary) *agentv1.TlsLibrary {
+	if l == (host.TLSLibrary{}) {
+		return nil
+	}
+	return &agentv1.TlsLibrary{Name: l.Name, Version: l.Version, BuiltVersion: l.BuiltVersion, Package: l.Package}
 }
 
 func Inventory(r discover.Result) *agentv1.Inventory {

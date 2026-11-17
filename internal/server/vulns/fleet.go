@@ -196,7 +196,7 @@ func severityRank(s string) int {
 	return 4
 }
 
-// SiteEOL is a site's runtime/framework statuses, or a server's OS status.
+// SiteEOL is a site's runtime/framework statuses, or a server's OS and OpenSSL statuses.
 type SiteEOL struct {
 	SiteID     int64 // 0 for a server's OS
 	Site       string
@@ -206,7 +206,7 @@ type SiteEOL struct {
 }
 
 // FleetEOL evaluates the runtimes and framework of every live site in scope,
-// and the OS of every server hosting one, against endoflife.date.
+// and the OS and OpenSSL of every server hosting one, against endoflife.date.
 func FleetEOL(ctx context.Context, q *db.Queries, sc scope.Scope, now time.Time) ([]SiteEOL, error) {
 	all, ids := sc.Args()
 	cat, err := LoadCatalog(ctx, q)
@@ -219,8 +219,8 @@ func FleetEOL(ctx context.Context, q *db.Queries, sc scope.Scope, now time.Time)
 		return nil, err
 	}
 	for _, s := range servers {
-		if comp, ok := OSComponent(s.OsID, s.OsVersion); ok {
-			out = append(out, SiteEOL{ServerID: s.ID, ServerName: s.Name, Site: s.OsName, Statuses: []Status{cat.Status(comp, now)}})
+		if e, ok := serverEOL(cat, s, now); ok {
+			out = append(out, e)
 		}
 	}
 	sites, err := q.ListLiveSitesForEOL(ctx, db.ListLiveSitesForEOLParams{AllSites: all, SiteIds: ids})
@@ -241,6 +241,39 @@ func FleetEOL(ctx context.Context, q *db.Queries, sc scope.Scope, now time.Time)
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// ServerEOL is one server's OS and OpenSSL statuses; false when nothing is tracked.
+func ServerEOL(ctx context.Context, q *db.Queries, sc scope.Scope, serverID int64, now time.Time) (SiteEOL, bool, error) {
+	all, ids := sc.Args()
+	servers, err := q.ListServersOS(ctx, db.ListServersOSParams{AllSites: all, SiteIds: ids})
+	if err != nil {
+		return SiteEOL{}, false, err
+	}
+	for _, s := range servers {
+		if s.ID != serverID {
+			continue
+		}
+		cat, err := LoadCatalog(ctx, q)
+		if err != nil {
+			return SiteEOL{}, false, err
+		}
+		e, ok := serverEOL(cat, s, now)
+		return e, ok, nil
+	}
+	return SiteEOL{}, false, nil
+}
+
+func serverEOL(cat *Catalog, s db.ListServersOSRow, now time.Time) (SiteEOL, bool) {
+	comps := ServerComponents(s)
+	if len(comps) == 0 {
+		return SiteEOL{}, false
+	}
+	e := SiteEOL{ServerID: s.ID, ServerName: s.Name, Site: s.OsName}
+	for _, c := range comps {
+		e.Statuses = append(e.Statuses, cat.Status(c, now))
+	}
+	return e, true
 }
 
 // SiteName is how a site is shown: its first domain, or its path.
