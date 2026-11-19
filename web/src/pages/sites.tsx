@@ -127,7 +127,7 @@ function VulnCounts({ critical, high, total }: { critical: number; high: number;
 function UptimeChart({ check }: { check: Check }) {
   const [range, setRange] = useState("24h");
   const q = useQuery({ queryKey: ["check-runs", check.id, range], queryFn: () => api.get<CheckRuns>(`/checks/${check.id}/runs?range=${range}`), refetchInterval: 60_000 });
-  const points = (q.data?.points ?? []).map((p) => ({ t: p.t, v: p.latency_ms }));
+  const points = (q.data?.points ?? []).flatMap((p) => (p.latency_ms == null ? [] : [{ t: p.t, v: p.latency_ms }]));
   const runs = q.data?.points.reduce((n, p) => n + p.runs, 0) ?? 0;
   const fails = q.data?.points.reduce((n, p) => n + p.fails, 0) ?? 0;
   return (

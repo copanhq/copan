@@ -348,7 +348,7 @@ ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.He
 | Alert | Fires when |
 | --- | --- |
 | Site down | 2 failed uptime checks in a row |
-| SSL expiring | Certificate expires in under 14 days |
+| SSL expiring | Certificate expires within 15 days (warning); notifies again at 10 days (warning), 5 days and 24 hours (critical), and when it expires. Renewal resolves it |
 | Domain expiring | Registration expires in under 30 days |
 | Agent silent | No report for 3 minutes |
 | Disk full | Over 85% (warning), over 95% (critical) |

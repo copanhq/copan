@@ -297,3 +297,15 @@ func TestEmailConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailEscalationThreads(t *testing.T) {
+	ch := newFakeSMTP(t, false).channel(t, "")
+	m := alertMsg
+	m.Event, m.Stage, m.Title = EventEscalated, 3, "SSL certificate expires in 5 days: shop.example.com"
+	subject, h, text, _ := parse(t, string(ch.render(m)))
+	if subject != "[Çopan] CRITICAL · SSL certificate expires in 5 days: shop.example.com" ||
+		h.Get("Message-Id") != "<copan-alert-7-stage3@example.com>" || h.Get("In-Reply-To") != "<copan-alert-7@example.com>" ||
+		!strings.Contains(text, "SSL certificate expires in 5 days") {
+		t.Errorf("escalated: %q %v %q", subject, h, text)
+	}
+}

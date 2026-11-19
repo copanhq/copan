@@ -23,9 +23,12 @@ import (
 
 // Events.
 const (
-	EventOpened   = "opened"
-	EventResolved = "resolved"
-	EventTest     = "test"
+	EventOpened = "opened"
+	// EventEscalated: an open alert reached a higher stage (SSL expiry at
+	// 10 days after 15). Channels render it like EventOpened.
+	EventEscalated = "escalated"
+	EventResolved  = "resolved"
+	EventTest      = "test"
 )
 
 // Severities, lowest first.
@@ -43,6 +46,7 @@ type Message struct {
 	Subject    string // "check:17"
 	Event      string
 	Severity   string
+	Stage      int    // escalation stage of the alert; 0 for rules without stages
 	Title      string // "Site down: shop.example.com"
 	Detail     string // "HTTP 502 in 120ms (2 checks in a row)"
 	OpenedAt   time.Time

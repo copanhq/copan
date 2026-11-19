@@ -69,7 +69,7 @@ export interface AgentUpdates {
 export type Severity = "critical" | "warning";
 export interface Delivery {
   channel: string;
-  event: "opened" | "resolved";
+  event: "opened" | "escalated" | "resolved";
   status: "pending" | "sent" | "failed";
   error?: string;
   sent_at: string | null;
@@ -362,7 +362,7 @@ export interface SiteDetail {
 export interface CheckRuns {
   range: string;
   bucket: string;
-  points: { t: string; latency_ms: number; fails: number; runs: number }[];
+  points: { t: string; latency_ms: number | null; fails: number; runs: number }[]; // latency_ms null: no run in the bucket answered
 }
 
 /** GET /sites/{id}/nginx: traffic from the site's nginx access log. Rates are per minute. */

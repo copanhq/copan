@@ -82,6 +82,10 @@ type Checker struct {
 	delegations map[string]delegationCache
 }
 
+// DefaultSSLWarn: a certificate expiring within this is "warn". The alert
+// rule escalates inside it (internal/server/alerts.SSLStages).
+const DefaultSSLWarn = 15 * 24 * time.Hour
+
 func New() *Checker {
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	c := &Checker{
@@ -89,7 +93,7 @@ func New() *Checker {
 		HTTP:             &http.Client{Timeout: 20 * time.Second},
 		Now:              time.Now,
 		UptimeTimeout:    15 * time.Second,
-		SSLWarn:          14 * 24 * time.Hour,
+		SSLWarn:          DefaultSSLWarn,
 		DomainWarn:       30 * 24 * time.Hour,
 		RDAPBootstrapURL: "https://data.iana.org/rdap/dns.json",
 		WHOISRootServer:  "whois.iana.org:43",

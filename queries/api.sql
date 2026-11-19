@@ -56,7 +56,8 @@ SELECT * FROM checks WHERE target = ANY (@targets::text[]) ORDER BY type, target
 
 -- name: CheckRunSeries :many
 SELECT time_bucket((@bucket::text)::interval, time)::timestamptz AS t,
-       avg(latency_ms)::double precision AS latency_ms,
+       coalesce(sum(latency_ms), 0)::bigint AS latency_sum,
+       count(latency_ms)::int AS latency_runs,
        count(*) FILTER (WHERE status = 'fail')::int AS fails,
        count(*)::int AS runs
 FROM check_runs

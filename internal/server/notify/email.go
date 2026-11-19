@@ -205,6 +205,10 @@ func (e *email) render(m Message) []byte {
 		h("Message-ID", id("-resolved"))
 		h("In-Reply-To", id(""))
 		h("References", id(""))
+	case EventEscalated: // same thread as the first message
+		h("Message-ID", id(fmt.Sprintf("-stage%d", m.Stage)))
+		h("In-Reply-To", id(""))
+		h("References", id(""))
 	default:
 		h("Message-ID", id(""))
 	}

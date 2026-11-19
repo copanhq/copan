@@ -98,7 +98,9 @@ func seed(t *testing.T) world {
 
 	w.siteDown = check(t, pool, "uptime", "shop.example.com", "fail", 3, "HTTP 502 in 80ms")
 	w.flaky = check(t, pool, "uptime", "blog.example.com", "fail", 1, "timeout") // one failure is not "down"
-	check(t, pool, "ssl", "shop.example.com", "warn", 0, "certificate expires 2026-11-15 (5 days)")
+	ssl := check(t, pool, "ssl", "shop.example.com", "warn", 0, "certificate expires 2026-11-22 (12 days)")
+	exec(t, pool, `UPDATE checks SET detail = jsonb_build_object('not_after', $1::text, 'issuer', 'R11') WHERE id = $2`,
+		now.Add(12*24*time.Hour).Format(time.RFC3339), ssl)
 	check(t, pool, "ssl", "ok.example.com", "ok", 0, "valid")
 	check(t, pool, "domain", "example.com", "fail", 1, "registration expired 2026-11-01")
 
@@ -141,7 +143,7 @@ func TestDefaultRules(t *testing.T) {
 		"high_load warning High load: web-busy",
 		"service_failed critical Service failed: php8.2-fpm.service on web-busy",
 		"site_down critical Site down: shop.example.com",
-		"ssl warning SSL certificate expires soon: shop.example.com",
+		"ssl warning SSL certificate expires in 12 days: shop.example.com",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("open alerts:\n got %q\nwant %q", got, want)

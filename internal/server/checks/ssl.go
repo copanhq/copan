@@ -18,7 +18,7 @@ import (
 // hostname against the system roots, like a browser would.
 //
 //	fail: invalid chain, wrong name, expired
-//	warn: valid, expires within SSLWarn (14 days)
+//	warn: valid, expires within SSLWarn (15 days; the alert escalates at 10, 5 days and 24 hours)
 //	unknown: no TLS connection possible (http-only site, DNS or network down:
 //	         reachability is the uptime check's alert)
 func (c *Checker) SSL(ctx context.Context, host string) Result {
@@ -77,7 +77,7 @@ func (c *Checker) SSL(ctx context.Context, host string) Result {
 	case verr != nil:
 		detail["error"] = verr.Error()
 		return Result{Status: StatusFail, Message: "certificate invalid: " + verifyReason(verr), Detail: detail}
-	case leaf.NotAfter.Sub(now) < c.SSLWarn:
+	case leaf.NotAfter.Sub(now) <= c.SSLWarn:
 		return Result{Status: StatusWarn, Message: "certificate expires " + expiry, Detail: detail}
 	}
 	return Result{Status: StatusOK, Message: "valid until " + expiry, Detail: detail}

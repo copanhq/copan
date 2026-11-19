@@ -135,7 +135,7 @@ alerts(id, rule, subject_type, subject_id, state, opened_at, resolved_at)
 ## Default alert rules
 
 - Site down on 2 consecutive checks
-- SSL < 14 days, domain < 30 days
+- SSL ≤ 15/10 days (warning), ≤ 5 days/24 h (critical), one escalating alert per cert; domain < 30 days
 - Disk > 85%; load > cores×2 for 10 min
 - Agent silent > 3 min
 - New high/critical CVE in a direct dependency

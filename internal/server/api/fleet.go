@@ -675,7 +675,24 @@ func (a *API) checkRuns(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"range": key, "bucket": bucket, "points": rows})
+	points := make([]checkRunPoint, len(rows))
+	for i, row := range rows {
+		points[i] = checkRunPoint{T: row.T, Fails: row.Fails, Runs: row.Runs}
+		// Runs without a latency (timeouts, refused connections) don't count;
+		// a bucket of only those has none, not 0 ms.
+		if row.LatencyRuns > 0 {
+			avg := float64(row.LatencySum) / float64(row.LatencyRuns)
+			points[i].LatencyMs = &avg
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"range": key, "bucket": bucket, "points": points})
+}
+
+type checkRunPoint struct {
+	T         time.Time `json:"t"`
+	LatencyMs *float64  `json:"latency_ms"`
+	Fails     int32     `json:"fails"`
+	Runs      int32     `json:"runs"`
 }
 
 type alertView struct {

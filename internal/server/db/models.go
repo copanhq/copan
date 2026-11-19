@@ -45,6 +45,7 @@ type Alert struct {
 	OpenedAt   time.Time   `json:"opened_at"`
 	ResolvedAt *time.Time  `json:"resolved_at"`
 	LastSeenAt time.Time   `json:"last_seen_at"`
+	Stage      int16       `json:"stage"`
 }
 
 type AlertChannel struct {

@@ -133,7 +133,7 @@ func incidentKey(m Message, now time.Time) string {
 
 // WebhookPayload is the body of a generic webhook.
 type WebhookPayload struct {
-	Event   string        `json:"event"`   // opened, resolved, test
+	Event   string        `json:"event"`   // opened, escalated, resolved, test
 	Message string        `json:"message"` // one line, for chat tools that show text
 	Alert   *WebhookAlert `json:"alert"`   // null for a test
 	SentAt  time.Time     `json:"sent_at"`

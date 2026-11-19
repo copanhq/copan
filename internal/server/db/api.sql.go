@@ -14,7 +14,7 @@ import (
 )
 
 const alertsForServer = `-- name: AlertsForServer :many
-SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts
+SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage FROM alerts
 WHERE server_id = $1 AND state = 'open' AND alert_in_scope(subject, $2::boolean, $3::bigint[], $4::bigint[], $5::bigint[])
 ORDER BY opened_at DESC
 `
@@ -54,6 +54,7 @@ func (q *Queries) AlertsForServer(ctx context.Context, arg AlertsForServerParams
 			&i.OpenedAt,
 			&i.ResolvedAt,
 			&i.LastSeenAt,
+			&i.Stage,
 		); err != nil {
 			return nil, err
 		}
@@ -66,7 +67,7 @@ func (q *Queries) AlertsForServer(ctx context.Context, arg AlertsForServerParams
 }
 
 const alertsPage = `-- name: AlertsPage :many
-SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts
+SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage FROM alerts
 WHERE ($1::text = '' OR state = $1::text) AND alert_in_scope(subject, $2::boolean, $3::bigint[], $4::bigint[], $5::bigint[])
 ORDER BY opened_at DESC
 LIMIT $6
@@ -109,6 +110,7 @@ func (q *Queries) AlertsPage(ctx context.Context, arg AlertsPageParams) ([]Alert
 			&i.OpenedAt,
 			&i.ResolvedAt,
 			&i.LastSeenAt,
+			&i.Stage,
 		); err != nil {
 			return nil, err
 		}
@@ -122,7 +124,8 @@ func (q *Queries) AlertsPage(ctx context.Context, arg AlertsPageParams) ([]Alert
 
 const checkRunSeries = `-- name: CheckRunSeries :many
 SELECT time_bucket(($1::text)::interval, time)::timestamptz AS t,
-       avg(latency_ms)::double precision AS latency_ms,
+       coalesce(sum(latency_ms), 0)::bigint AS latency_sum,
+       count(latency_ms)::int AS latency_runs,
        count(*) FILTER (WHERE status = 'fail')::int AS fails,
        count(*)::int AS runs
 FROM check_runs
@@ -137,10 +140,11 @@ type CheckRunSeriesParams struct {
 }
 
 type CheckRunSeriesRow struct {
-	T         time.Time `json:"t"`
-	LatencyMs float64   `json:"latency_ms"`
-	Fails     int32     `json:"fails"`
-	Runs      int32     `json:"runs"`
+	T           time.Time `json:"t"`
+	LatencySum  int64     `json:"latency_sum"`
+	LatencyRuns int32     `json:"latency_runs"`
+	Fails       int32     `json:"fails"`
+	Runs        int32     `json:"runs"`
 }
 
 func (q *Queries) CheckRunSeries(ctx context.Context, arg CheckRunSeriesParams) ([]CheckRunSeriesRow, error) {
@@ -154,7 +158,8 @@ func (q *Queries) CheckRunSeries(ctx context.Context, arg CheckRunSeriesParams) 
 		var i CheckRunSeriesRow
 		if err := rows.Scan(
 			&i.T,
-			&i.LatencyMs,
+			&i.LatencySum,
+			&i.LatencyRuns,
 			&i.Fails,
 			&i.Runs,
 		); err != nil {

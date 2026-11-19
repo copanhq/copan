@@ -49,7 +49,7 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (A
 const createDelivery = `-- name: CreateDelivery :one
 INSERT INTO alert_deliveries (alert_id, channel_id, event)
 VALUES ($1, $2, $3)
-ON CONFLICT (alert_id, channel_id, event) DO NOTHING
+ON CONFLICT (alert_id, channel_id, event) WHERE event <> 'escalated' DO NOTHING
 RETURNING id
 `
 
@@ -78,8 +78,53 @@ func (q *Queries) DeleteChannel(ctx context.Context, name string) (int64, error)
 	return result.RowsAffected(), nil
 }
 
+const escalateAlert = `-- name: EscalateAlert :one
+UPDATE alerts SET last_seen_at = $1, title = $2, detail = $3, severity = $4, stage = $5
+WHERE id = $6 AND state = 'open' AND stage < $5
+RETURNING id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage
+`
+
+type EscalateAlertParams struct {
+	At       time.Time `json:"at"`
+	Title    string    `json:"title"`
+	Detail   string    `json:"detail"`
+	Severity string    `json:"severity"`
+	Stage    int16     `json:"stage"`
+	ID       int64     `json:"id"`
+}
+
+// Still firing at a higher stage. Returns no row if the alert is no longer
+// open or another evaluation already raised it this far: only the caller
+// that gets the row notifies.
+func (q *Queries) EscalateAlert(ctx context.Context, arg EscalateAlertParams) (Alert, error) {
+	row := q.db.QueryRow(ctx, escalateAlert,
+		arg.At,
+		arg.Title,
+		arg.Detail,
+		arg.Severity,
+		arg.Stage,
+		arg.ID,
+	)
+	var i Alert
+	err := row.Scan(
+		&i.ID,
+		&i.Rule,
+		&i.Subject,
+		&i.Severity,
+		&i.Title,
+		&i.Detail,
+		&i.ServerID,
+		&i.State,
+		&i.OpenedAt,
+		&i.ResolvedAt,
+		&i.LastSeenAt,
+		&i.Stage,
+	)
+	return i, err
+}
+
 const getAlert = `-- name: GetAlert :one
-SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts WHERE id = $1
+SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage FROM alerts WHERE id = $1
 `
 
 func (q *Queries) GetAlert(ctx context.Context, id int64) (Alert, error) {
@@ -97,6 +142,7 @@ func (q *Queries) GetAlert(ctx context.Context, id int64) (Alert, error) {
 		&i.OpenedAt,
 		&i.ResolvedAt,
 		&i.LastSeenAt,
+		&i.Stage,
 	)
 	return i, err
 }
@@ -259,7 +305,7 @@ func (q *Queries) ListEnabledChannels(ctx context.Context) ([]AlertChannel, erro
 }
 
 const listOpenAlerts = `-- name: ListOpenAlerts :many
-SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts WHERE state = 'open' ORDER BY opened_at
+SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage FROM alerts WHERE state = 'open' ORDER BY opened_at
 `
 
 func (q *Queries) ListOpenAlerts(ctx context.Context) ([]Alert, error) {
@@ -283,6 +329,7 @@ func (q *Queries) ListOpenAlerts(ctx context.Context) ([]Alert, error) {
 			&i.OpenedAt,
 			&i.ResolvedAt,
 			&i.LastSeenAt,
+			&i.Stage,
 		); err != nil {
 			return nil, err
 		}
@@ -295,7 +342,7 @@ func (q *Queries) ListOpenAlerts(ctx context.Context) ([]Alert, error) {
 }
 
 const listOpenAlertsForRule = `-- name: ListOpenAlertsForRule :many
-SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts WHERE state = 'open' AND rule = $1
+SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage FROM alerts WHERE state = 'open' AND rule = $1
 `
 
 func (q *Queries) ListOpenAlertsForRule(ctx context.Context, rule string) ([]Alert, error) {
@@ -319,6 +366,7 @@ func (q *Queries) ListOpenAlertsForRule(ctx context.Context, rule string) ([]Ale
 			&i.OpenedAt,
 			&i.ResolvedAt,
 			&i.LastSeenAt,
+			&i.Stage,
 		); err != nil {
 			return nil, err
 		}
@@ -331,7 +379,7 @@ func (q *Queries) ListOpenAlertsForRule(ctx context.Context, rule string) ([]Ale
 }
 
 const listRecentAlerts = `-- name: ListRecentAlerts :many
-SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at FROM alerts ORDER BY opened_at DESC LIMIT $1
+SELECT id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage FROM alerts ORDER BY opened_at DESC LIMIT $1
 `
 
 func (q *Queries) ListRecentAlerts(ctx context.Context, lim int32) ([]Alert, error) {
@@ -355,6 +403,7 @@ func (q *Queries) ListRecentAlerts(ctx context.Context, lim int32) ([]Alert, err
 			&i.OpenedAt,
 			&i.ResolvedAt,
 			&i.LastSeenAt,
+			&i.Stage,
 		); err != nil {
 			return nil, err
 		}
@@ -390,16 +439,17 @@ func (q *Queries) MarkDelivery(ctx context.Context, arg MarkDeliveryParams) erro
 }
 
 const openAlert = `-- name: OpenAlert :one
-INSERT INTO alerts (rule, subject, severity, title, detail, server_id, opened_at, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+INSERT INTO alerts (rule, subject, severity, stage, title, detail, server_id, opened_at, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
 ON CONFLICT (rule, subject) WHERE state = 'open' DO NOTHING
-RETURNING id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at
+RETURNING id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage
 `
 
 type OpenAlertParams struct {
 	Rule     string      `json:"rule"`
 	Subject  string      `json:"subject"`
 	Severity string      `json:"severity"`
+	Stage    int16       `json:"stage"`
 	Title    string      `json:"title"`
 	Detail   string      `json:"detail"`
 	ServerID pgtype.Int8 `json:"server_id"`
@@ -412,6 +462,7 @@ func (q *Queries) OpenAlert(ctx context.Context, arg OpenAlertParams) (Alert, er
 		arg.Rule,
 		arg.Subject,
 		arg.Severity,
+		arg.Stage,
 		arg.Title,
 		arg.Detail,
 		arg.ServerID,
@@ -430,6 +481,7 @@ func (q *Queries) OpenAlert(ctx context.Context, arg OpenAlertParams) (Alert, er
 		&i.OpenedAt,
 		&i.ResolvedAt,
 		&i.LastSeenAt,
+		&i.Stage,
 	)
 	return i, err
 }
@@ -437,7 +489,7 @@ func (q *Queries) OpenAlert(ctx context.Context, arg OpenAlertParams) (Alert, er
 const resolveAlert = `-- name: ResolveAlert :one
 UPDATE alerts SET state = 'resolved', resolved_at = $1
 WHERE id = $2 AND state = 'open'
-RETURNING id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at
+RETURNING id, rule, subject, severity, title, detail, server_id, state, opened_at, resolved_at, last_seen_at, stage
 `
 
 type ResolveAlertParams struct {
@@ -460,6 +512,7 @@ func (q *Queries) ResolveAlert(ctx context.Context, arg ResolveAlertParams) (Ale
 		&i.OpenedAt,
 		&i.ResolvedAt,
 		&i.LastSeenAt,
+		&i.Stage,
 	)
 	return i, err
 }
@@ -509,6 +562,7 @@ type TouchAlertParams struct {
 }
 
 // Still firing: refresh what's shown; severity can escalate (warn -> critical).
+// The stage is left alone: only EscalateAlert raises it.
 func (q *Queries) TouchAlert(ctx context.Context, arg TouchAlertParams) error {
 	_, err := q.db.Exec(ctx, touchAlert,
 		arg.At,

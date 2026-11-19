@@ -31,8 +31,8 @@ type Engine struct {
 
 // Summary of one evaluation, for logs and tests.
 type Summary struct {
-	Opened, Resolved, Firing int
-	Failed                   []string // rules that errored; their alerts are left as they are
+	Opened, Escalated, Resolved, Firing int
+	Failed                              []string // rules that errored; their alerts are left as they are
 }
 
 // Evaluate runs every rule and reconciles open alerts with what they found.
@@ -87,13 +87,30 @@ func (e *Engine) reconcile(ctx context.Context, rule string, findings []Finding,
 			sum.Firing++
 
 			if a, ok := bySubject[f.Subject]; ok {
+				if int(a.Stage) < f.Stage {
+					up, err := q.EscalateAlert(ctx, db.EscalateAlertParams{
+						ID: a.ID, At: now, Title: f.Title, Detail: f.Detail, Severity: f.Severity, Stage: int16(f.Stage),
+					})
+					switch {
+					case err == nil:
+						sum.Escalated++
+						ids, err := createDeliveries(ctx, q, up, notify.EventEscalated)
+						if err != nil {
+							return err
+						}
+						deliveries = append(deliveries, ids...)
+						continue
+					case !errors.Is(err, pgx.ErrNoRows): // no row: raised concurrently, just refresh it
+						return err
+					}
+				}
 				if err := q.TouchAlert(ctx, db.TouchAlertParams{ID: a.ID, At: now, Title: f.Title, Detail: f.Detail, Severity: f.Severity}); err != nil {
 					return err
 				}
 				continue
 			}
 			a, err := q.OpenAlert(ctx, db.OpenAlertParams{
-				Rule: rule, Subject: f.Subject, Severity: f.Severity, Title: f.Title, Detail: f.Detail,
+				Rule: rule, Subject: f.Subject, Severity: f.Severity, Stage: int16(f.Stage), Title: f.Title, Detail: f.Detail,
 				ServerID: pgtype.Int8{Int64: f.ServerID, Valid: f.ServerID != 0}, At: now,
 			})
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -139,7 +156,8 @@ func (e *Engine) reconcile(ctx context.Context, rule string, findings []Finding,
 }
 
 // createDeliveries adds one delivery per enabled channel that takes this
-// alert's severity. A resolve goes wherever the open went.
+// alert's severity. A resolve goes wherever the open went. An escalation to
+// critical also reaches critical-only channels that never saw the warning.
 func createDeliveries(ctx context.Context, q *db.Queries, a db.Alert, event string) ([]int64, error) {
 	chans, err := q.ListEnabledChannels(ctx)
 	if err != nil {
@@ -167,7 +185,7 @@ func createDeliveries(ctx context.Context, q *db.Queries, a db.Alert, event stri
 func MessageFor(a db.Alert, event string) notify.Message {
 	return notify.Message{
 		AlertID: a.ID, Rule: a.Rule, Subject: a.Subject,
-		Event: event, Severity: a.Severity, Title: a.Title, Detail: a.Detail,
+		Event: event, Severity: a.Severity, Stage: int(a.Stage), Title: a.Title, Detail: a.Detail,
 		OpenedAt: a.OpenedAt, ResolvedAt: a.ResolvedAt,
 	}
 }

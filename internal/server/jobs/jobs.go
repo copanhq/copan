@@ -285,8 +285,8 @@ func (w *evaluateWorker) Work(ctx context.Context, _ *river.Job[EvaluateAlertsAr
 		_, err := client.InsertManyTx(ctx, tx, params)
 		return err
 	})
-	if sum.Opened > 0 || sum.Resolved > 0 {
-		w.d.Log.Info("alerts", "opened", sum.Opened, "resolved", sum.Resolved, "firing", sum.Firing)
+	if sum.Opened > 0 || sum.Escalated > 0 || sum.Resolved > 0 {
+		w.d.Log.Info("alerts", "opened", sum.Opened, "escalated", sum.Escalated, "resolved", sum.Resolved, "firing", sum.Firing)
 	}
 	return err
 }

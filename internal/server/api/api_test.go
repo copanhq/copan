@@ -385,11 +385,18 @@ func TestReadAPI(t *testing.T) {
 	}
 
 	var runs struct {
-		Points []db.CheckRunSeriesRow
+		Points []checkRunPoint
 	}
 	c.get("/checks/1/runs?range=1h", &runs)
-	if len(runs.Points) != 1 || runs.Points[0].Fails != 1 || runs.Points[0].LatencyMs != 120 {
+	if len(runs.Points) != 1 || runs.Points[0].Fails != 1 || runs.Points[0].LatencyMs == nil || *runs.Points[0].LatencyMs != 120 {
 		t.Errorf("runs = %+v", runs)
+	}
+	// A bucket of only timed-out runs has no latency: null, not a scan error.
+	e.exec(`INSERT INTO check_runs (time, check_id, status) VALUES (now() - interval '10 minutes', 1, 'fail')`)
+	runs.Points = nil
+	c.get("/checks/1/runs?range=1h", &runs)
+	if len(runs.Points) != 2 || runs.Points[0].LatencyMs != nil || runs.Points[0].Fails != 1 || runs.Points[1].LatencyMs == nil {
+		t.Errorf("runs with a timeout = %+v", runs)
 	}
 
 	var names []struct{ Ecosystem, Name string }

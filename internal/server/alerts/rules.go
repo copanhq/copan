@@ -23,6 +23,10 @@ type Finding struct {
 	// next evaluation means the same alert.
 	Subject  string
 	Severity string // notify.SeverityWarning or notify.SeverityCritical
+	// Stage grades the problem for rules that escalate (SSL expiry: 15 days,
+	// 10 days, …). An open alert notifies again, once, each time a finding's
+	// stage is above the highest it has reached; 0 for rules without stages.
+	Stage    int
 	Title    string
 	Detail   string
 	ServerID int64 // 0 when not about one server
@@ -40,7 +44,7 @@ func Defaults() []Rule {
 	return []Rule{
 		AgentSilent{After: 3 * time.Minute},
 		SiteDown{MinFails: 2},
-		SSLExpiring{},
+		SSLExpiring{Stages: SSLStages},
 		DomainExpiring{},
 		DiskFull{Warn: 85, Critical: 95},
 		HighLoad{Window: 10 * time.Minute, Factor: 2},
@@ -100,15 +104,6 @@ func (r SiteDown) Evaluate(ctx context.Context, q *db.Queries, _ time.Time) ([]F
 		})
 	}
 	return out, nil
-}
-
-// SSLExpiring: certificate invalid/expired (critical) or expiring within 14 days (warning).
-type SSLExpiring struct{}
-
-func (SSLExpiring) Name() string { return "ssl" }
-
-func (SSLExpiring) Evaluate(ctx context.Context, q *db.Queries, _ time.Time) ([]Finding, error) {
-	return checkFindings(ctx, q, checks.TypeSSL, "SSL certificate invalid: ", "SSL certificate expires soon: ")
 }
 
 // DomainExpiring: registration expired (critical) or expiring within 30 days (warning).
