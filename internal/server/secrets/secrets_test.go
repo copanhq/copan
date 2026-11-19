@@ -49,11 +49,17 @@ func TestSealOpen(t *testing.T) {
 	if _, err := box(t, 2).Open(ChannelConfig, s); err == nil || !strings.Contains(err.Error(), "sealed with key "+b.ID()) {
 		t.Errorf("wrong key: err = %v, want one naming key %s", err, b.ID())
 	}
+	// Flip a bit of the decoded ciphertext, not of its base64: the last
+	// base64 character can carry padding bits the decoder ignores.
 	var v sealed
 	json.Unmarshal(s, &v)
-	ct := []byte(v.Sealed)
-	ct[len(ct)-2] ^= 1 // flip a bit of the base64 ciphertext
-	tampered, _ := json.Marshal(sealed{string(ct)})
+	i := strings.LastIndex(v.Sealed, ":") + 1
+	ct, err := base64.StdEncoding.DecodeString(v.Sealed[i:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct[len(ct)-1] ^= 1
+	tampered, _ := json.Marshal(sealed{v.Sealed[:i] + base64.StdEncoding.EncodeToString(ct)})
 	if _, err := b.Open(ChannelConfig, tampered); err == nil {
 		t.Error("opened a tampered value")
 	}
