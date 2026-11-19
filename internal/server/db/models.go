@@ -70,6 +70,16 @@ type AlertDelivery struct {
 	SentAt    *time.Time `json:"sent_at"`
 }
 
+type AlertThreshold struct {
+	ID            int64       `json:"id"`
+	ServerID      pgtype.Int8 `json:"server_id"`
+	Metric        string      `json:"metric"`
+	Warn          float64     `json:"warn"`
+	Critical      float64     `json:"critical"`
+	WindowSeconds int32       `json:"window_seconds"`
+	UpdatedAt     time.Time   `json:"updated_at"`
+}
+
 type AppHealth struct {
 	SiteID             int64           `json:"site_id"`
 	Url                string          `json:"url"`

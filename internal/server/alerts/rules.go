@@ -38,15 +38,19 @@ type Rule interface {
 	Evaluate(ctx context.Context, q *db.Queries, now time.Time) ([]Finding, error)
 }
 
-// Defaults are the rules from CLAUDE.md, with its thresholds. Custom
-// thresholds per server/site come later (v2).
+// Defaults are the rules from CLAUDE.md, with its thresholds. CPU, memory,
+// disk and network thresholds are set in the dashboard, fleet-wide and per
+// server (alert_thresholds); the rest are fixed here.
 func Defaults() []Rule {
 	return []Rule{
 		AgentSilent{After: 3 * time.Minute},
 		SiteDown{MinFails: 2},
 		SSLExpiring{Stages: SSLStages},
 		DomainExpiring{},
-		DiskFull{Warn: 85, Critical: 95},
+		DiskFull{},
+		MetricHigh{Metric: "cpu"},
+		MetricHigh{Metric: "mem"},
+		MetricHigh{Metric: "net"},
 		HighLoad{Window: 10 * time.Minute, Factor: 2},
 		ServiceFailed{},
 		VulnDirect{},
@@ -133,34 +137,40 @@ func checkFindings(ctx context.Context, q *db.Queries, typ, failTitle, warnTitle
 	return out, nil
 }
 
-// DiskFull: a mount's space or inodes above Warn% (critical above Critical%).
-type DiskFull struct{ Warn, Critical float64 }
+// DiskFull: a mount's space or inodes above the disk threshold (Settings →
+// Alert thresholds; built in: warning above 85%, critical above 95%), judged
+// on the latest sample.
+type DiskFull struct{}
 
 func (DiskFull) Name() string { return "disk_full" }
 
-func (r DiskFull) Evaluate(ctx context.Context, q *db.Queries, now time.Time) ([]Finding, error) {
+func (DiskFull) Evaluate(ctx context.Context, q *db.Queries, now time.Time) ([]Finding, error) {
+	m, _ := LookupThresholdMetric("disk")
+	ts, err := loadThresholds(ctx, q, m)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := q.FullDisks(ctx, now.Add(-10*time.Minute))
 	if err != nil {
 		return nil, err
 	}
 	var out []Finding
 	for _, d := range rows {
-		if d.Value <= r.Warn {
+		t := ts.of(d.ServerID)
+		sev, stage, ok := t.level(d.Value)
+		if !ok {
 			continue
 		}
 		what, kind := "Disk", "space"
 		if d.Name == "disk.inodes_used_pct" {
 			what, kind = "Inodes", "inodes"
 		}
-		sev := notify.SeverityWarning
-		if d.Value > r.Critical {
-			sev = notify.SeverityCritical
-		}
 		out = append(out, Finding{
 			Subject:  fmt.Sprintf("server:%d:%s:%s", d.ServerID, kind, d.Mount),
 			Severity: sev,
+			Stage:    stage,
 			Title:    fmt.Sprintf("%s %.0f%% full: %s on %s", what, d.Value, d.Mount, d.ServerName),
-			Detail:   fmt.Sprintf("%s used on %s is %.1f%% (alert above %.0f%%)", kind, d.Mount, d.Value, r.Warn),
+			Detail:   fmt.Sprintf("%s used on %s is %.1f%% (%s)", kind, d.Mount, d.Value, t.describe("%")),
 			ServerID: d.ServerID,
 		})
 	}

@@ -227,6 +227,61 @@ func (q *Queries) LoadVsCores(ctx context.Context, since time.Time) ([]LoadVsCor
 	return items, nil
 }
 
+const metricAverages = `-- name: MetricAverages :many
+SELECT m.server_id, s.name AS server_name, m.name, m.tag,
+       avg(m.value)::double precision AS avg_value,
+       min(m.time)::timestamptz AS first_sample,
+       max(m.time)::timestamptz AS last_sample
+FROM metrics m JOIN servers s ON s.id = m.server_id
+WHERE m.time > $1 AND m.name = ANY ($2::text[])
+GROUP BY m.server_id, s.name, m.name, m.tag
+`
+
+type MetricAveragesParams struct {
+	Since time.Time `json:"since"`
+	Names []string  `json:"names"`
+}
+
+type MetricAveragesRow struct {
+	ServerID    int64     `json:"server_id"`
+	ServerName  string    `json:"server_name"`
+	Name        string    `json:"name"`
+	Tag         string    `json:"tag"`
+	AvgValue    float64   `json:"avg_value"`
+	FirstSample time.Time `json:"first_sample"`
+	LastSample  time.Time `json:"last_sample"`
+}
+
+// Average per (server, metric, tag) over the window, and the span its samples
+// cover: the rule only judges full, fresh windows and applies the thresholds.
+func (q *Queries) MetricAverages(ctx context.Context, arg MetricAveragesParams) ([]MetricAveragesRow, error) {
+	rows, err := q.db.Query(ctx, metricAverages, arg.Since, arg.Names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MetricAveragesRow{}
+	for rows.Next() {
+		var i MetricAveragesRow
+		if err := rows.Scan(
+			&i.ServerID,
+			&i.ServerName,
+			&i.Name,
+			&i.Tag,
+			&i.AvgValue,
+			&i.FirstSample,
+			&i.LastSample,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const silentServers = `-- name: SilentServers :many
 
 SELECT id, name, hostname, last_seen_at FROM servers

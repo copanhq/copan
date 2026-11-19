@@ -8,6 +8,7 @@ import { Navigate } from "react-router";
 import { toast } from "sonner";
 import { Empty, ErrorBox, Loading, NativeSelect, PageHeader, useMe } from "@/components/layout";
 import { AgentUpdateBadge, RolloutPhaseBadge } from "@/components/status";
+import { ThresholdsTab } from "@/components/thresholds";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -694,6 +695,7 @@ export function SettingsPage() {
           <TabsTrigger value="servers">Servers</TabsTrigger>
           <TabsTrigger value="agent-updates">Agent updates</TabsTrigger>
           <TabsTrigger value="channels">Alert channels</TabsTrigger>
+          <TabsTrigger value="thresholds">Alert thresholds</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="account">My account</TabsTrigger>
         </TabsList>
@@ -705,6 +707,9 @@ export function SettingsPage() {
         </TabsContent>
         <TabsContent value="channels" className="mt-4">
           <ChannelsTab />
+        </TabsContent>
+        <TabsContent value="thresholds" className="mt-4">
+          <ThresholdsTab />
         </TabsContent>
         <TabsContent value="users" className="mt-4">
           <UsersTab />

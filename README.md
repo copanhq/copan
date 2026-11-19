@@ -351,7 +351,10 @@ ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.He
 | SSL expiring | Certificate expires within 15 days (warning); notifies again at 10 days (warning), 5 days and 24 hours (critical), and when it expires. Renewal resolves it |
 | Domain expiring | Registration expires in under 30 days |
 | Agent silent | No report for 3 minutes |
-| Disk full | Over 85% (warning), over 95% (critical) |
+| Disk full | Space or inodes of a mount over 85% (warning), over 95% (critical) |
+| CPU high | CPU usage averaged over 85% (warning), over 95% (critical) for 10 minutes |
+| Memory high | Memory in use averaged over 90% (warning), over 95% (critical) for 5 minutes |
+| Network high | An interface's traffic in or out averaged above a set Mbit/s for 5 minutes; off until you set it |
 | High load | Load above 2× CPU cores for 10 minutes |
 | Service failed | A watched systemd service has failed |
 | Vulnerable dependency | High or critical CVE in a direct dependency |
@@ -362,6 +365,8 @@ ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.He
 | App unhealthy | The site's health endpoint answers `fail`, or can't be read, twice in a row (critical); `warn` twice in a row is "App degraded" (warning) |
 | Failed jobs growing | The app's failed jobs count is higher than an hour ago |
 | Scheduler not running | The app's scheduler last ran more than 5 minutes before its latest health answer |
+
+CPU, memory, disk and network thresholds are set in **Settings → Alert thresholds**: fleet defaults, and overrides per server. 0 turns a level off. An alert that goes from warning to critical notifies again.
 
 The first DNS check of a domain is approved as it is. After that, any difference stays an alert until an admin presses **Accept change** on the site page, or DNS goes back. For hostnames behind a load balancer or CDN whose addresses rotate, turn on **Ignore address changes**.
 

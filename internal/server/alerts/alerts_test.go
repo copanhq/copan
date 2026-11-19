@@ -228,7 +228,7 @@ func TestFailingRuleKeepsItsAlerts(t *testing.T) {
 
 func TestSeverityEscalates(t *testing.T) {
 	w := seed(t)
-	e := &Engine{Pool: w.pool, Rules: []Rule{DiskFull{Warn: 85, Critical: 95}}, Now: func() time.Time { return now }}
+	e := &Engine{Pool: w.pool, Rules: []Rule{DiskFull{}}, Now: func() time.Time { return now }}
 	evaluate(t, e)
 	metric(t, w.pool, w.busy, now.Add(-10*time.Second), "disk.used_pct", "/var", 96) // /var grows
 	evaluate(t, e)

@@ -598,3 +598,37 @@ export interface AuthLogPage {
   total?: number;
   histogram?: AuthHistogramPoint[];
 }
+
+/** GET /alert-thresholds: CPU, memory, disk and network alert thresholds (admin). */
+export type ThresholdMetricKey = "cpu" | "mem" | "disk" | "net";
+export interface ThresholdValues {
+  /** Above this: warning. 0 = no warning. Percent, or Mbit/s for net. */
+  warn: number;
+  /** Above this: critical. 0 = no critical. */
+  critical: number;
+  /** Sustained for, minutes; 0 for disk (latest sample). */
+  minutes: number;
+}
+export interface ThresholdRow extends ThresholdValues {
+  id: number;
+  /** null: the fleet default. */
+  server_id: number | null;
+  server_name?: string;
+  metric: ThresholdMetricKey;
+  updated_at: string;
+}
+export interface ThresholdMetric {
+  metric: ThresholdMetricKey;
+  label: string;
+  unit: string;
+  /** Highest valid value; 0 = no limit. */
+  max: number;
+  windowed: boolean;
+  default: ThresholdValues;
+  /** Set in the dashboard; null = the built-in default applies. */
+  fleet: ThresholdRow | null;
+}
+export interface AlertThresholds {
+  metrics: ThresholdMetric[];
+  overrides: ThresholdRow[];
+}

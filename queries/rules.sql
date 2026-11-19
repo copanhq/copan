@@ -43,3 +43,14 @@ SELECT s.id AS server_id, s.name AS server_name,
        (svc->>'unit')::text AS unit, coalesce((svc->>'restarts')::int, 0)::int AS restarts
 FROM servers s, jsonb_array_elements(coalesce(s.host->'services', '[]'::jsonb)) AS svc
 WHERE svc->>'active' = 'failed';
+
+-- name: MetricAverages :many
+-- Average per (server, metric, tag) over the window, and the span its samples
+-- cover: the rule only judges full, fresh windows and applies the thresholds.
+SELECT m.server_id, s.name AS server_name, m.name, m.tag,
+       avg(m.value)::double precision AS avg_value,
+       min(m.time)::timestamptz AS first_sample,
+       max(m.time)::timestamptz AS last_sample
+FROM metrics m JOIN servers s ON s.id = m.server_id
+WHERE m.time > @since AND m.name = ANY (@names::text[])
+GROUP BY m.server_id, s.name, m.name, m.tag;

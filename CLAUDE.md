@@ -136,7 +136,7 @@ alerts(id, rule, subject_type, subject_id, state, opened_at, resolved_at)
 
 - Site down on 2 consecutive checks
 - SSL ≤ 15/10 days (warning), ≤ 5 days/24 h (critical), one escalating alert per cert; domain < 30 days
-- Disk > 85%; load > cores×2 for 10 min
+- Disk > 85/95%, CPU > 85/95% for 10 min, RAM > 90/95% for 5 min, network off by default (Settings → Alert thresholds, fleet + per-server); load > cores×2 for 10 min
 - Agent silent > 3 min
 - New high/critical CVE in a direct dependency
 - `failed_jobs` growing / scheduler not run > 5 min (needs framework libs)
