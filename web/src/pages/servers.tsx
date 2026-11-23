@@ -194,6 +194,31 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+/** Size of each mount from the host snapshot (6 h), free/used from the latest metrics (30 s). */
+function DisksFact({ mounts, metrics }: { mounts?: Host["mounts"]; metrics: ServerDetail["metrics"] }) {
+  if (!mounts?.length) return null;
+  const latest = (name: string, tag: string) => metrics.find((x) => x.name === name && x.tag === tag)?.value;
+  return (
+    <ul className="space-y-0.5">
+      {mounts.map((mt) => {
+        const free = latest("disk.free_bytes", mt.path);
+        const used = latest("disk.used_pct", mt.path);
+        return (
+          <li key={mt.path} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-mono text-xs">{mt.path}</span>
+            <span className="tabular-nums">{bytes(mt.total)}</span>
+            {free != null && <span className="text-muted-foreground tabular-nums">· {bytes(free)} free</span>}
+            {used != null && <span className="text-muted-foreground tabular-nums">({used.toFixed(0)}% used)</span>}
+            <span className="text-xs text-muted-foreground">
+              {mt.fstype} on {mt.device}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ServerPage() {
   const { id } = useParams();
   const [range, setRange] = useState("24h");
@@ -330,6 +355,11 @@ export function ServerPage() {
                 <Fact label="CPU">{h.cpu?.model ? `${h.cpu.model} · ${h.cpu.threads ?? "?"} threads` : ""}</Fact>
                 <Fact label="Memory">{bytes(h.memTotal)}</Fact>
                 <Fact label="Swap">{bytes(h.swapTotal)}</Fact>
+                <div className="col-span-2">
+                  <Fact label="Disks">
+                    <DisksFact mounts={h.mounts} metrics={q.data.metrics} />
+                  </Fact>
+                </div>
                 <Fact label="Virtualization">{h.virtualization || "none detected"}</Fact>
                 <Fact label="Booted">{date(h.bootTime)}</Fact>
                 <Fact label="Timezone">{h.timezone}</Fact>
