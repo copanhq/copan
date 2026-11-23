@@ -14,6 +14,8 @@ import { api } from "@/lib/api";
 import type { AlertThresholds, ServerSummary, ThresholdMetric, ThresholdMetricKey, ThresholdValues } from "@/lib/types";
 
 const fail = (e: Error) => toast.error(e.message);
+/** Only the value fields: a ThresholdRow also carries id/server_id/updated_at, which the strict PUT decoder rejects. */
+const values = ({ warn, critical, minutes }: ThresholdValues): ThresholdValues => ({ warn, critical, minutes });
 const same = (a: ThresholdValues, b: ThresholdValues) => a.warn === b.warn && a.critical === b.critical && a.minutes === b.minutes;
 const show = (v: ThresholdValues, m: ThresholdMetric) =>
   [v.warn > 0 && `warn > ${v.warn}${m.unit}`, v.critical > 0 && `critical > ${v.critical}${m.unit}`].filter(Boolean).join(", ") || "off";
@@ -59,7 +61,7 @@ function ThresholdEditor({
   const v = draft ?? current;
   const set = (patch: Partial<ThresholdValues>) => setDraft({ ...v, ...patch });
   const save = useMutation({
-    mutationFn: () => api.put("/alert-thresholds", { metric: metric.metric, server_id: serverId, ...v, minutes: metric.windowed ? v.minutes : 0 }),
+    mutationFn: () => api.put("/alert-thresholds", { ...values(v), metric: metric.metric, server_id: serverId, minutes: metric.windowed ? v.minutes : 0 }),
     onSuccess: () => {
       setDraft(null);
       qc.invalidateQueries({ queryKey: ["alert-thresholds"] });
@@ -227,7 +229,7 @@ export function ThresholdsTab() {
             <Button
               variant="outline"
               disabled={!newServer || add.isPending}
-              onClick={() => add.mutate({ ...fleetOf(byKey[newMetric]), metric: newMetric, server_id: Number(newServer) })}
+              onClick={() => add.mutate({ ...values(fleetOf(byKey[newMetric])), metric: newMetric, server_id: Number(newServer) })}
             >
               <Plus /> Add override
             </Button>
