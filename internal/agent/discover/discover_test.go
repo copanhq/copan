@@ -176,8 +176,14 @@ func TestDiscoverNext(t *testing.T) {
 	if mkt.Path != "/var/www/marketing" || slices.Contains(mkt.Domains, "www.example.com") {
 		t.Errorf("example.com = %+v (default_server is a real site; www is a redirect)", mkt)
 	}
-	landing := site(t, res, "landing.example.com", StackUnknown)
-	if !slices.Equal(landing.Domains, []string{"landing.example.com", "promo.example.com"}) {
+	if app.Runtime["node"] != "20.18.1" {
+		t.Errorf("app node = %q, want 20.18.1 from pm2 app-front (npm start)", app.Runtime["node"])
+	}
+	// proxy_pass http://127.0.0.1:3100 → uid 1001 listens (proc/net/tcp) →
+	// /home/deploy/.pm2/dump.pm2 app "landing" with PORT 3100 → /opt/landing.
+	landing := site(t, res, "landing.example.com", config.StackNextJS)
+	if !slices.Equal(landing.Domains, []string{"landing.example.com", "promo.example.com"}) ||
+		landing.Path != "/opt/landing" || landing.Runtime["node"] != "18.20.4" || landing.Source != SourceNginx || len(landing.Warnings) != 0 {
 		t.Errorf("landing = %+v", landing)
 	}
 

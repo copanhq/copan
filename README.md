@@ -294,7 +294,15 @@ See [docs/agent-updates.md](docs/agent-updates.md).
 
 ### Agent configuration
 
-Sites are discovered from nginx automatically. Edit `/etc/copan/agent.yaml` only to correct discovery or add what it can't find, such as a Next.js app behind `proxy_pass`:
+Sites are discovered from nginx automatically. An app nginx only knows as `proxy_pass http://127.0.0.1:3000` (Next.js, mostly) is followed through pm2: the uid listening on the port (`/proc/net/tcp`), that user's `~/.pm2/dump.pm2`, and the app's `pm_cwd`/script there. That needs `pm2 save` (done by any `pm2 startup` setup) and read access to the dump; `copan-agent scan` names the exact `setfacl` when it's missing. pm2 running as root keeps it under the 0700 `/root`:
+
+```bash
+setfacl -m u:copan:x /root && setfacl -m u:copan:rx /root/.pm2 && setfacl -m u:copan:r /root/.pm2/dump.pm2
+```
+
+The dump also holds the apps' environment (secrets included); the agent reads only cwd, script, args, `PORT` and the Node version from it.
+
+Edit `/etc/copan/agent.yaml` only to correct discovery or add what it can't find, such as an app not run by pm2:
 
 ```yaml
 server_url: https://monitor.example.com

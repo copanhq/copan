@@ -6,6 +6,9 @@
       ],
       "path": "/var/www/app-front",
       "stack": "nextjs",
+      "runtime": {
+        "node": "20.18.1"
+      },
       "backends": [
         {
           "kind": "proxy",
@@ -71,8 +74,11 @@
         "landing.example.com",
         "promo.example.com"
       ],
-      "path": "",
-      "stack": "unknown",
+      "path": "/opt/landing",
+      "stack": "nextjs",
+      "runtime": {
+        "node": "18.20.4"
+      },
       "backends": [
         {
           "kind": "proxy",
@@ -101,9 +107,7 @@
           "level": "error"
         }
       ],
-      "warnings": [
-        "application path unknown: add a sites[] entry with domain and path to agent.yaml"
-      ]
+      "warnings": []
     }
   ],
   "warnings": []

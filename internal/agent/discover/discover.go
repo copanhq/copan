@@ -107,6 +107,7 @@ func Discover(fsys fs.FS, opts Options) (Result, error) {
 		for _, srv := range cfg.Servers {
 			d.addServer(srv)
 		}
+		d.resolveUpstreams(opts.Overrides)
 		res.Warnings = append(res.Warnings, d.warnings...)
 	}
 

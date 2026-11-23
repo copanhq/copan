@@ -1,7 +1,8 @@
 # /etc/copan/agent.yaml — owner root:copan, mode 0640
 #
 # Sites are auto-discovered from nginx. List a site here only to override
-# discovery or to add one it cannot find (e.g. Next.js behind proxy_pass).
+# discovery or to add one it cannot find (e.g. an app behind proxy_pass that
+# pm2 doesn't run: pm2 apps are found through ~/.pm2/dump.pm2).
 # Empty fields keep the discovered value.
 
 server_url: https://monitor.company.tm

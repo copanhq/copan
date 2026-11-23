@@ -20,6 +20,8 @@ go run ./cmd/copan-agent scan --root internal/agent/testdata/web-mixed --pretty
   `artisan` + `composer.json`/`composer.lock`, `manage.py` + `pyvenv.cfg`,
   `next.config.*` + `package.json`/`package-lock.json`. Release symlinks
   (`current -> releases/N`) are relative so they stay inside the root.
+- web-next also has `etc/passwd`, `proc/net/tcp{,6}` and `home/deploy/.pm2/dump.pm2`:
+  what pm2 resolution reads for proxy-only apps.
 
 Validate nginx configs after any edit (real `nginx -t` in Docker, certs generated on the fly):
 
@@ -64,11 +66,12 @@ single-quoted value, `#` inside a quoted `return` body, quoted regex with `{4}` 
 | ------------------------------------------ | ------- | -------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `app.example.com`                          | nextjs  | `/var/www/app-front` | Walk up from `alias /var/www/app-front/.next/static/`; upstream `app_front` → `127.0.0.1:3000`               |
 | `example.com`                              | nextjs  | `/var/www/marketing` | Static export (`root .../out`). Has `default_server` but is a real site                                     |
-| `landing.example.com`, `promo.example.com` | unknown | —                    | `output: "standalone"` in `/opt/landing`, proxy-only on `:3100`. With override `path: /opt/landing` → nextjs |
+| `landing.example.com`, `promo.example.com` | nextjs  | `/opt/landing`       | `output: "standalone"`, proxy-only on `:3100`: `proc/net/tcp` says uid 1001 listens → `/etc/passwd` → `/home/deploy/.pm2/dump.pm2` app `landing` (`PORT` 3100, script `.next/standalone/server.js`) |
 
 Not reported: `_` (`00-redirect-https`), `www.example.com` (redirect only).
 Also: site files without `.conf`, a `map` block with a `''` key, upstream in the same file as the server.
-No Node version is detected; it comes from `runtime.node` in agent.yaml.
+Node versions come from the pm2 dump: app-front 20.18.1 (`npm start`, cluster of 2), landing 18.20.4.
+The dump's env holds a fake `DATABASE_URL` and a `NAME` key: neither may show up in the output.
 
 ### web-mixed (one block, two apps)
 
@@ -96,4 +99,4 @@ so parsers are tested against what tools actually write).
 | web-django `/opt/api/app`             | `requirements.txt` (`pip freeze`)      | no `# via`: every line counts as direct (only reached through an agent.yaml override)           |
 | web-next `/var/www/app-front`         | `package-lock.json` v3                 | scoped `@next/env`, npm alias `string-width-cjs`, `devOptional`, optional platform binaries, nested `next/node_modules/postcss` |
 | web-next `/var/www/marketing`         | `package-lock.json` v2                 | both `packages` and `dependencies` present; `packages` wins                                     |
-| web-next `/opt/landing`               | `package-lock.json` v1                 | npm 6 `dependencies` tree, `npm:` alias syntax, EOL Next 12 (override only)                     |
+| web-next `/opt/landing`               | `package-lock.json` v1                 | npm 6 `dependencies` tree, `npm:` alias syntax, EOL Next 12 (path found through pm2)            |
