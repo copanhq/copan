@@ -337,7 +337,7 @@ Add a channel in **Settings → Alert channels**, or with `copan-server channel 
 | --- | --- |
 | `telegram` | `{"bot_token": "123456789:AA…", "chat_id": "-1001234567890"}`. Create the bot with [@BotFather](https://t.me/BotFather) and add it to the chat. |
 | `slack` | `{"webhook_url": "https://hooks.slack.com/services/…"}`, an incoming webhook. Mattermost's compatible webhooks work too. |
-| `email` | `{"host": "smtp.example.com", "username": "…", "password": "…", "from": "Çopan <alerts@example.com>", "to": ["ops@example.com"]}`. STARTTLS on port 587 by default, `"security": "tls"` for 465; `"none"` only to a mail server on localhost. A resolution is a reply to its alert, so both land in one thread. |
+| `email` | `{"host": "smtp.example.com", "username": "…", "password": "…", "from": "Çopan <alerts@example.com>", "to": ["ops@example.com"]}`. STARTTLS on port 587 by default; `"port": 465` (or `"security": "tls"`) uses TLS from the start; `"none"` only to a mail server on localhost. A resolution is a reply to its alert, so both land in one thread. |
 | `webhook` | `{"url": "https://…", "secret": "…"}`: JSON with the alert (`event`, `message`, `alert.id`, `rule`, `subject`, `severity`, `title`, `detail`, `opened_at`, `resolved_at`). |
 | `webhook` + PagerDuty | `{"preset": "pagerduty", "routing_key": "<Events API v2 integration key>"}`. A resolved alert resolves the incident. |
 | `webhook` + Opsgenie | `{"preset": "opsgenie", "api_key": "<API integration key>"}`. A resolved alert closes the Opsgenie alert. |

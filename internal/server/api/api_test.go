@@ -817,7 +817,30 @@ func TestChannels(t *testing.T) {
 	if code, b := c.do("PATCH", fmt.Sprintf("/channels/%d", ch.ID), map[string]any{"enabled": off}); code != 200 || !strings.Contains(string(b), `"enabled":false`) {
 		t.Errorf("disable: %d %s", code, b)
 	}
-	if code, _ := c.do("DELETE", fmt.Sprintf("/channels/%d", ch.ID), nil); code != 204 {
+
+	// Edit: rename, severity, and a partial config that keeps the stored bot_token.
+	path := fmt.Sprintf("/channels/%d", ch.ID)
+	code, body = c.do("PATCH", path, map[string]any{"name": " oncall ", "min_severity": "warning", "config": map[string]string{"chat_id": "-200"}})
+	if code != 200 || !strings.Contains(string(body), `"name":"oncall"`) || !strings.Contains(string(body), `"min_severity":"warning"`) || strings.Contains(string(body), token) {
+		t.Errorf("edit: %d %s", code, body)
+	}
+	e.pool.QueryRow(context.Background(), `SELECT config::text FROM alert_channels WHERE id = $1`, ch.ID).Scan(&stored)
+	plain, err := e.api.Secrets.Open(secrets.ChannelConfig, json.RawMessage(stored))
+	if err != nil || !strings.Contains(string(plain), `"chat_id":"-200"`) || !strings.Contains(string(plain), token) {
+		t.Errorf("edited config: %s %v", plain, err)
+	}
+	if code, b := c.do("PATCH", path, map[string]any{"config": map[string]string{"bot_token": "nope"}}); code != 400 || !strings.Contains(string(b), "bot_token") {
+		t.Errorf("edit bad config: %d %s", code, b)
+	}
+	if code, b := c.do("PATCH", path, map[string]any{"min_severity": "info"}); code != 400 {
+		t.Errorf("edit bad severity: %d %s", code, b)
+	}
+	c.do("POST", "/channels", map[string]any{"name": "other", "type": "telegram", "config": cfg})
+	if code, b := c.do("PATCH", path, map[string]any{"name": "other"}); code != 409 {
+		t.Errorf("rename onto existing: %d %s", code, b)
+	}
+
+	if code, _ := c.do("DELETE", path, nil); code != 204 {
 		t.Errorf("delete: %d", code)
 	}
 }

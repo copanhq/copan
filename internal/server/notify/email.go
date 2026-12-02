@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
@@ -64,7 +65,12 @@ func newEmail(raw json.RawMessage) (Channel, error) {
 	}
 	cfg.Host = strings.TrimSpace(cfg.Host)
 	if cfg.Security == "" {
+		// Port 465 is TLS from the start (RFC 8314); STARTTLS there gets no
+		// greeting and the server hangs up ("EOF").
 		cfg.Security = SecuritySTARTTLS
+		if cfg.Port == 465 {
+			cfg.Security = SecurityTLS
+		}
 	}
 	switch {
 	case cfg.Host == "":
@@ -114,6 +120,15 @@ func (e *email) Send(ctx context.Context, m Message) error {
 	return nil
 }
 
+// smtpStep names the SMTP step an error came from: a bare "EOF" says only
+// that the server hung up, not when.
+func smtpStep(step string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", step, err)
+}
+
 func (e *email) deliver(ctx context.Context, msg []byte) error {
 	addr := net.JoinHostPort(e.cfg.Host, strconv.Itoa(e.cfg.Port))
 	tlsCfg := &tls.Config{ServerName: e.cfg.Host, MinVersion: tls.VersionTLS12, RootCAs: e.roots}
@@ -126,7 +141,7 @@ func (e *email) deliver(ctx context.Context, msg []byte) error {
 		conn, err = d.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return err
+		return smtpStep("connect to "+addr, err)
 	}
 	deadline := time.Now().Add(time.Minute)
 	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
@@ -136,12 +151,17 @@ func (e *email) deliver(ctx context.Context, msg []byte) error {
 	c, err := smtp.NewClient(conn, e.cfg.Host)
 	if err != nil {
 		conn.Close()
-		return err
+		var ne net.Error
+		if e.cfg.Security != SecurityTLS && (errors.Is(err, io.EOF) || errors.As(err, &ne) && ne.Timeout()) {
+			// Expecting a TLS handshake, the server never greets a plain connection.
+			return fmt.Errorf("no greeting from %s (%w): if it uses TLS from the start (usually port 465), set \"security\": \"tls\"", addr, err)
+		}
+		return smtpStep("greeting from "+addr, err)
 	}
 	defer c.Close()
 	if host, err := os.Hostname(); err == nil {
 		if err := c.Hello(host); err != nil {
-			return err
+			return smtpStep("EHLO", err)
 		}
 	}
 	if e.cfg.Security == SecuritySTARTTLS {
@@ -151,35 +171,35 @@ func (e *email) deliver(ctx context.Context, msg []byte) error {
 			return Permanent(errors.New("email: the server doesn't offer STARTTLS; set security to tls (port 465) if it uses TLS from the start"))
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return err
+			return smtpStep("STARTTLS", err)
 		}
 	}
 	if e.cfg.Username != "" {
 		// PlainAuth refuses to send the password unencrypted to anything
 		// but localhost.
 		if err := c.Auth(smtp.PlainAuth("", e.cfg.Username, e.cfg.Password, e.cfg.Host)); err != nil {
-			return err
+			return smtpStep("login as "+e.cfg.Username, err)
 		}
 	}
 	if err := c.Mail(e.from.Address); err != nil {
-		return err
+		return smtpStep("MAIL FROM "+e.from.Address, err)
 	}
 	for _, t := range e.to {
 		if err := c.Rcpt(t.Address); err != nil {
-			return err
+			return smtpStep("RCPT TO "+t.Address, err)
 		}
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return smtpStep("DATA", err)
 	}
 	if _, err := w.Write(msg); err != nil {
-		return err
+		return smtpStep("DATA", err)
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return smtpStep("DATA", err)
 	}
-	return c.Quit()
+	return smtpStep("QUIT", c.Quit())
 }
 
 // render builds the message: text and HTML alternatives, threaded so a

@@ -259,6 +259,42 @@ func TestEmailErrors(t *testing.T) {
 	if err := ch.Send(ctx, alertMsg); err == nil || len(f.logins) != logins {
 		t.Errorf("untrusted certificate: err %v, logins %q", err, f.logins)
 	}
+	// A server that hangs up before greeting (it expects TLS from the
+	// start): say so instead of a bare "EOF". Retried.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	ch = channel(t, "email", fmt.Sprintf(`{"host": %q, "port": %s, "from": "a@example.com", "to": ["b@example.com"]}`, host, port)).(*email)
+	if err := ch.Send(ctx, alertMsg); err == nil || IsPermanent(err) || !strings.Contains(err.Error(), `"security": "tls"`) || !strings.Contains(err.Error(), "EOF") {
+		t.Errorf("hang-up before greeting: %v", err)
+	}
+	// Implicit-TLS server reached with STARTTLS: both sides wait; the hint again.
+	f = newFakeSMTP(t, true)
+	short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	if err := f.channel(t, `, "security": "starttls"`).Send(short, alertMsg); err == nil || !strings.Contains(err.Error(), `"security": "tls"`) {
+		t.Errorf("STARTTLS to an implicit-TLS port: %v", err)
+	}
+	// Errors name the step: a rejected login says it was the login.
+	f = newFakeSMTP(t, false)
+	ch = f.channel(t, "")
+	ch.cfg.Password = "wrong"
+	if err := ch.Send(ctx, alertMsg); err == nil || !strings.Contains(err.Error(), "login as alerts@example.com") {
+		t.Errorf("login step: %v", err)
+	}
+
 	// Nothing listening: retried.
 	ch = channel(t, "email", `{"host": "127.0.0.1", "port": 1, "from": "a@example.com", "to": ["b@example.com"]}`).(*email)
 	if err := ch.Send(ctx, alertMsg); err == nil || IsPermanent(err) {
@@ -286,6 +322,7 @@ func TestEmailConfig(t *testing.T) {
 		`{"host": "smtp.example.com", "security": "tls", "from": "a@example.com", "to": ["b@example.com"]}`: 465,
 		`{"host": "localhost", "security": "none", "from": "a@example.com", "to": ["b@example.com"]}`:       25,
 		`{"host": "smtp.example.com", "port": 2525, "from": "a@example.com", "to": ["b@example.com"]}`:      2525,
+		`{"host": "smtp.example.com", "port": 465, "from": "a@example.com", "to": ["b@example.com"]}`:       465,
 	} {
 		ch, err := New("email", json.RawMessage(good))
 		if err != nil {
@@ -294,6 +331,9 @@ func TestEmailConfig(t *testing.T) {
 		}
 		if p := ch.(*email).cfg.Port; p != port {
 			t.Errorf("%s: port %d, want %d", good, p, port)
+		}
+		if sec := ch.(*email).cfg.Security; port == 465 && sec != SecurityTLS {
+			t.Errorf("%s: security %s; port 465 means tls", good, sec)
 		}
 	}
 }

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Shyhyyev Shyhy
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Pause, Play, Plus, Send, Square, Trash2 } from "lucide-react";
+import { Check, Copy, Pause, Pencil, Play, Plus, Send, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Navigate } from "react-router";
 import { toast } from "sonner";
@@ -26,7 +26,7 @@ const fail = (e: Error) => toast.error(e.message);
 // What to put in each type's config, beyond its example.
 const channelHints: Record<string, string> = {
   slack: "An incoming webhook URL: Slack → Apps → Incoming Webhooks. Mattermost's compatible webhooks work too.",
-  email: 'STARTTLS on port 587 by default; "security": "tls" for port 465. For Gmail or Microsoft 365, use an app password.',
+  email: 'STARTTLS on port 587 by default; "port": 465 uses TLS from the start. For Gmail or Microsoft 365, use an app password.',
   webhook: 'Generic JSON, signed if you add a "secret". For PagerDuty: {"preset": "pagerduty", "routing_key": "…"}. For Opsgenie: {"preset": "opsgenie", "api_key": "…"}.',
 };
 
@@ -322,17 +322,45 @@ function ChannelsTab() {
   const channels = useQuery({ queryKey: ["channels"], queryFn: () => api.get<Channel[]>("/channels") });
   const types = useQuery({ queryKey: ["channel-types"], queryFn: () => api.get<ChannelType[]>("/channel-types") });
   const [open, setOpen] = useState(false);
+  // The channel being edited; null while adding. Its secrets are never sent to
+  // the browser, so blank secret fields mean "keep what's stored".
+  const [editing, setEditing] = useState<Channel | null>(null);
   const [form, setForm] = useState({ name: "", type: "telegram", min_severity: "warning", bot_token: "", chat_id: "", config: "" });
   const refresh = () => qc.invalidateQueries({ queryKey: ["channels"] });
 
-  const add = useMutation({
+  const openAdd = () => {
+    const example = types.data?.find((t) => t.type === form.type)?.example;
+    setEditing(null);
+    setForm({ ...form, name: "", bot_token: "", chat_id: "", config: example && form.type !== "telegram" ? JSON.stringify(example, null, 2) : "" });
+    setOpen(true);
+  };
+  const openEdit = (c: Channel) => {
+    setEditing(c);
+    setForm({ name: c.name, type: c.type, min_severity: c.min_severity, bot_token: "", chat_id: "", config: "" });
+    setOpen(true);
+  };
+
+  const save = useMutation({
     mutationFn: () => {
       // Telegram gets a friendly form; other types take their JSON config.
-      const config = form.type === "telegram" ? { bot_token: form.bot_token.trim(), chat_id: form.chat_id.trim() } : JSON.parse(form.config || "{}");
+      let config: Record<string, unknown>;
+      if (form.type === "telegram") {
+        config = {};
+        if (form.bot_token.trim()) config.bot_token = form.bot_token.trim();
+        if (form.chat_id.trim()) config.chat_id = form.chat_id.trim();
+      } else {
+        config = JSON.parse(form.config.trim() || "{}");
+      }
+      if (editing) {
+        // Only the config keys given are replaced; the server keeps the rest.
+        return api.patch<Channel>(`/channels/${editing.id}`, { name: form.name, min_severity: form.min_severity, config });
+      }
       return api.post<Channel>("/channels", { name: form.name, type: form.type, min_severity: form.min_severity, config });
     },
     onSuccess: () => {
+      toast.success(editing ? `Saved ${form.name}` : `Added ${form.name}`);
       setOpen(false);
+      setEditing(null);
       setForm({ ...form, name: "", bot_token: "", chat_id: "", config: "" });
       refresh();
     },
@@ -355,7 +383,7 @@ function ChannelsTab() {
       <CardHeader>
         <CardTitle>Alert channels</CardTitle>
         <div className="col-start-2 row-span-2 row-start-1 self-start justify-self-end">
-          <Button size="sm" onClick={() => setOpen(true)}>
+          <Button size="sm" onClick={openAdd}>
             <Plus /> Add channel
           </Button>
         </div>
@@ -391,6 +419,9 @@ function ChannelsTab() {
                     <Button variant="outline" size="sm" onClick={() => test.mutate(c)} disabled={test.isPending}>
                       <Send /> Test
                     </Button>
+                    <Button variant="ghost" size="icon-sm" className="ml-1" title="Edit channel" aria-label={`Edit ${c.name}`} onClick={() => openEdit(c)}>
+                      <Pencil />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -413,15 +444,17 @@ function ChannelsTab() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add alert channel</DialogTitle>
-            <DialogDescription>Secrets are stored on the server and never shown again.</DialogDescription>
+            <DialogTitle>{editing ? `Edit ${editing.name}` : "Add alert channel"}</DialogTitle>
+            <DialogDescription>
+              {editing ? "Secrets aren't shown. Leave a field blank to keep what's stored." : "Secrets are stored on the server and never shown again."}
+            </DialogDescription>
           </DialogHeader>
           <form
-            id="add-channel"
+            id="channel-form"
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              add.mutate();
+              save.mutate();
             }}
           >
             <div className="space-y-1.5">
@@ -434,6 +467,7 @@ function ChannelsTab() {
                 <NativeSelect
                   aria-label="Channel type"
                   className="w-full"
+                  disabled={!!editing}
                   value={form.type}
                   onChange={(v) => {
                     // Start from the type's example config rather than an empty box.
@@ -461,11 +495,25 @@ function ChannelsTab() {
               <>
                 <div className="space-y-1.5">
                   <Label htmlFor="ch-token">Bot token</Label>
-                  <Input id="ch-token" required autoComplete="off" value={form.bot_token} onChange={(e) => setForm({ ...form, bot_token: e.target.value })} placeholder="123456789:AA… (from @BotFather)" />
+                  <Input
+                    id="ch-token"
+                    required={!editing}
+                    autoComplete="off"
+                    value={form.bot_token}
+                    onChange={(e) => setForm({ ...form, bot_token: e.target.value })}
+                    placeholder={editing ? "unchanged" : "123456789:AA… (from @BotFather)"}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ch-chat">Chat ID</Label>
-                  <Input id="ch-chat" required autoComplete="off" value={form.chat_id} onChange={(e) => setForm({ ...form, chat_id: e.target.value })} placeholder="-1001234567890 or @channel" />
+                  <Input
+                    id="ch-chat"
+                    required={!editing}
+                    autoComplete="off"
+                    value={form.chat_id}
+                    onChange={(e) => setForm({ ...form, chat_id: e.target.value })}
+                    placeholder={editing ? "unchanged" : "-1001234567890 or @channel"}
+                  />
                 </div>
               </>
             ) : (
@@ -473,21 +521,23 @@ function ChannelsTab() {
                 <Label htmlFor="ch-config">Config (JSON)</Label>
                 <textarea
                   id="ch-config"
-                  required
+                  required={!editing}
                   rows={7}
                   spellCheck={false}
                   autoComplete="off"
                   value={form.config}
                   onChange={(e) => setForm({ ...form, config: e.target.value })}
+                  placeholder={editing ? '{"to": ["ops@example.com"]}' : undefined}
                   className="w-full rounded-lg border border-input bg-card px-2.5 py-1.5 font-mono text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 />
+                {editing && <p className="text-xs text-muted-foreground">Only the keys you enter replace the stored config; leave it empty to keep it as is.</p>}
                 {channelHints[form.type] && <p className="text-xs text-muted-foreground">{channelHints[form.type]}</p>}
               </div>
             )}
           </form>
           <DialogFooter>
-            <Button type="submit" form="add-channel" disabled={add.isPending}>
-              Add channel
+            <Button type="submit" form="channel-form" disabled={save.isPending}>
+              {editing ? "Save" : "Add channel"}
             </Button>
           </DialogFooter>
         </DialogContent>

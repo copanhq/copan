@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/crypto/bcrypt"
 
@@ -151,13 +152,19 @@ func (a *API) addChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, viewChannel(c))
 }
 
+// updateChannel changes any of enabled, name, min_severity and config.
+// Config keys are merged over the stored config, so an edit can replace one
+// field (a Telegram chat_id) without resending the secrets next to it.
 func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r)
 	if !ok {
 		return
 	}
 	var req struct {
-		Enabled *bool `json:"enabled"`
+		Enabled     *bool           `json:"enabled"`
+		Name        *string         `json:"name"`
+		MinSeverity *string         `json:"min_severity"`
+		Config      json.RawMessage `json:"config"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -167,14 +174,88 @@ func (a *API) updateChannel(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	if req.Enabled != nil {
-		if _, err := a.q.SetChannelEnabled(r.Context(), db.SetChannelEnabledParams{Name: c.Name, Enabled: *req.Enabled}); err != nil {
-			a.fail(w, r, err)
+	name, minSev := c.Name, c.MinSeverity
+	if req.Name != nil {
+		if name = strings.TrimSpace(*req.Name); name == "" {
+			writeError(w, http.StatusBadRequest, "name is required")
 			return
 		}
-		c.Enabled = *req.Enabled
+	}
+	if req.MinSeverity != nil {
+		if minSev = *req.MinSeverity; minSev != notify.SeverityWarning && minSev != notify.SeverityCritical {
+			writeError(w, http.StatusBadRequest, "min_severity must be warning or critical")
+			return
+		}
+	}
+	var sealed json.RawMessage
+	if len(req.Config) > 0 && string(req.Config) != "null" {
+		var patch map[string]json.RawMessage
+		if err := json.Unmarshal(req.Config, &patch); err != nil {
+			writeError(w, http.StatusBadRequest, "config must be a JSON object")
+			return
+		}
+		if len(patch) > 0 {
+			merged, err := mergeChannelConfig(a.Secrets, c.Config, patch)
+			if err != nil {
+				a.fail(w, r, err)
+				return
+			}
+			if _, err := notify.New(c.Type, merged); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if sealed, err = a.Secrets.Seal(secrets.ChannelConfig, merged); err != nil {
+				a.fail(w, r, err)
+				return
+			}
+		}
+	}
+
+	err = pgx.BeginFunc(r.Context(), a.Pool, func(tx pgx.Tx) error {
+		q := a.q.WithTx(tx)
+		if name != c.Name || minSev != c.MinSeverity {
+			if c, err = q.UpdateChannel(r.Context(), db.UpdateChannelParams{ID: id, Name: name, MinSeverity: minSev}); err != nil {
+				return err
+			}
+		}
+		if sealed != nil {
+			if err := q.SetChannelConfig(r.Context(), db.SetChannelConfigParams{ID: id, Config: sealed}); err != nil {
+				return err
+			}
+		}
+		if req.Enabled != nil {
+			if _, err := q.SetChannelEnabled(r.Context(), db.SetChannelEnabledParams{Name: c.Name, Enabled: *req.Enabled}); err != nil {
+				return err
+			}
+			c.Enabled = *req.Enabled
+		}
+		return nil
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "alert_channels_name_key") {
+			writeError(w, http.StatusConflict, "a channel with that name exists")
+			return
+		}
+		a.fail(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, viewChannel(c))
+}
+
+// mergeChannelConfig opens a stored channel config and overlays patch on it.
+func mergeChannelConfig(box *secrets.Box, stored json.RawMessage, patch map[string]json.RawMessage) (json.RawMessage, error) {
+	plain, err := box.Open(secrets.ChannelConfig, stored)
+	if err != nil {
+		return nil, err
+	}
+	cur := map[string]json.RawMessage{}
+	if err := json.Unmarshal(plain, &cur); err != nil {
+		return nil, err
+	}
+	for k, v := range patch {
+		cur[k] = v
+	}
+	return json.Marshal(cur)
 }
 
 func (a *API) testChannel(w http.ResponseWriter, r *http.Request) {

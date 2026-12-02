@@ -573,3 +573,29 @@ func (q *Queries) TouchAlert(ctx context.Context, arg TouchAlertParams) error {
 	)
 	return err
 }
+
+const updateChannel = `-- name: UpdateChannel :one
+UPDATE alert_channels SET name = $1, min_severity = $2 WHERE id = $3
+RETURNING id, name, type, config, enabled, min_severity, created_at
+`
+
+type UpdateChannelParams struct {
+	Name        string `json:"name"`
+	MinSeverity string `json:"min_severity"`
+	ID          int64  `json:"id"`
+}
+
+func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (AlertChannel, error) {
+	row := q.db.QueryRow(ctx, updateChannel, arg.Name, arg.MinSeverity, arg.ID)
+	var i AlertChannel
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Config,
+		&i.Enabled,
+		&i.MinSeverity,
+		&i.CreatedAt,
+	)
+	return i, err
+}

@@ -76,5 +76,9 @@ UPDATE alert_channels SET enabled = @enabled WHERE name = @name;
 -- name: DeleteChannel :execrows
 DELETE FROM alert_channels WHERE name = @name;
 
+-- name: UpdateChannel :one
+UPDATE alert_channels SET name = @name, min_severity = @min_severity WHERE id = @id
+RETURNING *;
+
 -- name: SetChannelConfig :exec
 UPDATE alert_channels SET config = @config WHERE id = @id;
