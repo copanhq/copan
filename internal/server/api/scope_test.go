@@ -29,6 +29,7 @@ var routeClasses = map[string]string{
 	"GET /servers/{id}/metrics":     "scoped",
 	"GET /servers/{id}/nginx":       "scoped",
 	"GET /servers/{id}/nginx/logs":  "scoped",
+	"GET /servers/{id}/nginx/ips":   "scoped",
 	"GET /sites":                    "scoped",
 	"GET /sites/{id}":               "scoped",
 	"GET /sites/{id}/deploys":       "scoped",
@@ -167,6 +168,12 @@ func seedTwoClients(e *env) scopeFixture {
 		(now(), $1, 2, 'error', '/var/log/nginx/error.log', 'other.secret-client.com', 'error', 'secret upstream', 'secret upstream'),
 		(now(), $1, 3, 'error', '/var/log/nginx/error.log', '', 'crit', 'secret global', 'secret global'),
 		(now(), $2, 4, 'error', '/var/log/nginx/error.log', 'shop.secret-client.com', 'error', 'secret upstream', 'secret upstream')`, f.serverA, f.serverB)
+	// Clients: 192.0.2.10 on A's vhost; 198.51.100.66 only on the other
+	// client's vhost of the same server, and on server B.
+	e.exec(`INSERT INTO nginx_logs (time, server_id, id, kind, file, vhost, remote_addr, status, line) VALUES
+		(now(), $1, 5, 'access', '/var/log/nginx/access.log', 'shop.acme-client.com', '192.0.2.10', 200, 'GET / 200'),
+		(now(), $1, 6, 'access', '/var/log/nginx/access.log', 'other.secret-client.com', '198.51.100.66', 418, 'GET / 418'),
+		(now(), $2, 7, 'access', '/var/log/nginx/access.log', 'shop.secret-client.com', '198.51.100.66', 418, 'GET / 418')`, f.serverA, f.serverB)
 	e.exec(`INSERT INTO nginx_traffic (time, server_id, vhost, requests) VALUES
 		(now(), $1, 'shop.acme-client.com', 10), (now(), $1, 'other.secret-client.com', 99), (now(), $2, 'shop.secret-client.com', 5)`, f.serverA, f.serverB)
 	return f
@@ -210,6 +217,8 @@ func TestScopedUserSeesOnlyTheirSites(t *testing.T) {
 		{"GET /servers/{id}/nginx", fmt.Sprint("/servers/", f.serverA, "/nginx?range=1h"), "upstream timed out", fmt.Sprint("/servers/", f.serverB, "/nginx?range=1h")},
 		{"GET /servers/{id}/nginx/logs", fmt.Sprint("/servers/", f.serverA, "/nginx/logs?range=1h"), "upstream timed out", fmt.Sprint("/servers/", f.serverB, "/nginx/logs?range=1h")},
 		{"GET /servers/{id}/nginx/logs", fmt.Sprint("/servers/", f.serverA, "/nginx/logs?range=1h&q=host:*"), "upstream timed out", ""},
+		{"GET /servers/{id}/nginx/ips", fmt.Sprint("/servers/", f.serverA, "/nginx/ips?range=1h"), "192.0.2.10", fmt.Sprint("/servers/", f.serverB, "/nginx/ips?range=1h")},
+		{"GET /servers/{id}/nginx/ips", fmt.Sprint("/servers/", f.serverA, "/nginx/ips?range=1h&vhost=other.secret-client.com"), "", ""},
 	} {
 		if routeClasses[tc.route] != "scoped" {
 			t.Errorf("%s: not a scoped route", tc.route)
@@ -219,7 +228,7 @@ func TestScopedUserSeesOnlyTheirSites(t *testing.T) {
 			t.Errorf("GET %s: %d %s", tc.path, code, body)
 			continue
 		}
-		if strings.Contains(strings.ToLower(string(body)), "secret") {
+		if b := strings.ToLower(string(body)); strings.Contains(b, "secret") || strings.Contains(b, "198.51.100.66") || strings.Contains(b, `"status":418`) {
 			t.Errorf("GET %s leaks client B: %s", tc.path, body)
 		}
 		if !strings.Contains(string(body), tc.want) {
@@ -237,6 +246,7 @@ func TestScopedUserSeesOnlyTheirSites(t *testing.T) {
 			"GET /overview", "GET /servers", "GET /servers/{id}", "GET /servers/{id}/metrics", "GET /sites", "GET /sites/{id}",
 			"GET /sites/{id}/deploys", "GET /sites/{id}/vulns/history", "GET /checks/{id}/runs", "GET /alerts", "GET /vulns",
 			"GET /eol", "GET /packages", "GET /mutes", "GET /outdated", "GET /sites/{id}/sbom", "GET /servers/{id}/nginx", "GET /servers/{id}/nginx/logs",
+			"GET /servers/{id}/nginx/ips",
 		}, func(r string) bool { return r == route }) {
 			t.Errorf("%s is scoped but not tested here", route)
 		}

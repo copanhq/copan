@@ -289,6 +289,162 @@ func (q *Queries) NginxLogHistogram(ctx context.Context, arg NginxLogHistogramPa
 	return items, nil
 }
 
+const nginxTopIPs = `-- name: NginxTopIPs :many
+SELECT host(remote_addr)::text AS ip,
+       count(*)::bigint                                              AS requests,
+       count(*) FILTER (WHERE status BETWEEN 400 AND 499)::bigint    AS status_4xx,
+       count(*) FILTER (WHERE status BETWEEN 500 AND 599)::bigint    AS status_5xx,
+       coalesce(sum(bytes), 0)::bigint                               AS bytes,
+       count(DISTINCT vhost)::bigint                                 AS vhosts,
+       min(time)::timestamptz                                        AS first_at,
+       max(time)::timestamptz                                        AS last_at
+FROM nginx_logs
+WHERE server_id = $1 AND kind = 'access' AND remote_addr IS NOT NULL
+  AND time >= $2 AND time < $3
+  AND ($4::bool OR vhost = ANY ($5::text[]))
+  AND (cardinality($6::text[]) = 0 OR vhost = ANY ($6::text[]))
+GROUP BY remote_addr
+ORDER BY count(*) DESC, remote_addr
+LIMIT $7
+`
+
+type NginxTopIPsParams struct {
+	ServerID  int64     `json:"server_id"`
+	Since     time.Time `json:"since"`
+	Until     time.Time `json:"until"`
+	AllVhosts bool      `json:"all_vhosts"`
+	Allowed   []string  `json:"allowed"`
+	Vhosts    []string  `json:"vhosts"`
+	Lim       int32     `json:"lim"`
+}
+
+type NginxTopIPsRow struct {
+	Ip        string    `json:"ip"`
+	Requests  int64     `json:"requests"`
+	Status4xx int64     `json:"status_4xx"`
+	Status5xx int64     `json:"status_5xx"`
+	Bytes     int64     `json:"bytes"`
+	Vhosts    int64     `json:"vhosts"`
+	FirstAt   time.Time `json:"first_at"`
+	LastAt    time.Time `json:"last_at"`
+}
+
+// Clients of one server's access logs in [@since, @until), most requests
+// first, with their 4xx/5xx counts. Scope and @vhosts as NginxTrafficSeries.
+func (q *Queries) NginxTopIPs(ctx context.Context, arg NginxTopIPsParams) ([]NginxTopIPsRow, error) {
+	rows, err := q.db.Query(ctx, nginxTopIPs,
+		arg.ServerID,
+		arg.Since,
+		arg.Until,
+		arg.AllVhosts,
+		arg.Allowed,
+		arg.Vhosts,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NginxTopIPsRow{}
+	for rows.Next() {
+		var i NginxTopIPsRow
+		if err := rows.Scan(
+			&i.Ip,
+			&i.Requests,
+			&i.Status4xx,
+			&i.Status5xx,
+			&i.Bytes,
+			&i.Vhosts,
+			&i.FirstAt,
+			&i.LastAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nginxTopIPsByStatus = `-- name: NginxTopIPsByStatus :many
+WITH per_ip AS (
+    SELECT status, remote_addr, count(*) AS requests, max(time) AS last_at,
+           sum(count(*)) OVER (PARTITION BY status) AS status_requests,
+           count(*) OVER (PARTITION BY status)      AS status_ips,
+           row_number() OVER (PARTITION BY status ORDER BY count(*) DESC, remote_addr) AS rn
+    FROM nginx_logs
+    WHERE server_id = $2 AND kind = 'access' AND remote_addr IS NOT NULL AND status IS NOT NULL
+      AND time >= $3 AND time < $4
+      AND ($5::bool OR vhost = ANY ($6::text[]))
+      AND (cardinality($7::text[]) = 0 OR vhost = ANY ($7::text[]))
+    GROUP BY status, remote_addr
+)
+SELECT status::int AS status, host(remote_addr)::text AS ip, requests::bigint AS requests,
+       status_requests::bigint AS status_requests, status_ips::bigint AS status_ips,
+       last_at::timestamptz AS last_at
+FROM per_ip
+WHERE rn <= $1::bigint
+ORDER BY status, requests DESC, remote_addr
+`
+
+type NginxTopIPsByStatusParams struct {
+	PerStatus int64     `json:"per_status"`
+	ServerID  int64     `json:"server_id"`
+	Since     time.Time `json:"since"`
+	Until     time.Time `json:"until"`
+	AllVhosts bool      `json:"all_vhosts"`
+	Allowed   []string  `json:"allowed"`
+	Vhosts    []string  `json:"vhosts"`
+}
+
+type NginxTopIPsByStatusRow struct {
+	Status         int32     `json:"status"`
+	Ip             string    `json:"ip"`
+	Requests       int64     `json:"requests"`
+	StatusRequests int64     `json:"status_requests"`
+	StatusIps      int64     `json:"status_ips"`
+	LastAt         time.Time `json:"last_at"`
+}
+
+// For each response status seen since @since: how many requests got it,
+// from how many clients, and its @per_status busiest clients.
+func (q *Queries) NginxTopIPsByStatus(ctx context.Context, arg NginxTopIPsByStatusParams) ([]NginxTopIPsByStatusRow, error) {
+	rows, err := q.db.Query(ctx, nginxTopIPsByStatus,
+		arg.PerStatus,
+		arg.ServerID,
+		arg.Since,
+		arg.Until,
+		arg.AllVhosts,
+		arg.Allowed,
+		arg.Vhosts,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NginxTopIPsByStatusRow{}
+	for rows.Next() {
+		var i NginxTopIPsByStatusRow
+		if err := rows.Scan(
+			&i.Status,
+			&i.Ip,
+			&i.Requests,
+			&i.StatusRequests,
+			&i.StatusIps,
+			&i.LastAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nginxTrafficSeries = `-- name: NginxTrafficSeries :many
 SELECT time_bucket(($1::text)::interval, time)::timestamptz AS t,
        sum(requests)::bigint   AS requests,

@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { ago, bytes, dateTime } from "@/lib/format";
-import type { Point, ServerNginx } from "@/lib/types";
+import type { NginxTopIPs, Point, ServerNginx } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Row = ServerNginx["points"][number];
@@ -170,6 +170,8 @@ export function NginxCard({ serverId, range }: { serverId: string; range: string
               </>
             )}
 
+            <TopIPs serverId={serverId} range={range} vhost={vhost} />
+
             {d && d.errors.length > 0 && (
               <>
                 <h3 className="mt-6 mb-2 text-sm font-medium">Error log (error and above)</h3>
@@ -209,6 +211,139 @@ export function NginxCard({ serverId, range }: { serverId: string; range: string
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Chip colour of a status code by class. */
+function statusTone(code: number): string {
+  if (code >= 500) return "border-destructive/40 text-destructive";
+  if (code >= 400) return "border-[color:var(--chart-3)]/50 text-[color:var(--chart-3)]";
+  return "text-muted-foreground";
+}
+
+/**
+ * The busiest client addresses in the server's access logs: overall, and
+ * for each response status the clients that got it most. Every address
+ * links to its lines in the log search.
+ */
+function TopIPs({ serverId, range, vhost }: { serverId: string; range: string; vhost: string }) {
+  const [status, setStatus] = useState<number | null>(null);
+  const q = useQuery({
+    queryKey: ["server-nginx-ips", serverId, range, vhost],
+    queryFn: () => api.get<NginxTopIPs>(`/servers/${serverId}/nginx/ips?range=${range}${vhost ? `&vhost=${encodeURIComponent(vhost)}` : ""}`),
+    refetchInterval: 60_000,
+  });
+  const d = q.data;
+  if (q.error) return <p className="mt-6 text-sm text-destructive">Top IPs: {(q.error as Error).message}</p>;
+  if (!d || d.ips.length === 0) return null;
+
+  const picked = status == null ? null : d.statuses.find((s) => s.status === status);
+  const scope = [vhost ? hostFilter(vhost) : ""];
+  const link = (ip: string, code?: number) => logsLink(serverId, [...scope, `ip:${ip}`, code ? `status:${code}` : ""].filter(Boolean).join(" "), range);
+  const chip = (active: boolean) =>
+    cn("rounded-md border px-2 py-0.5 text-xs tabular-nums transition-colors hover:bg-muted", active && "bg-muted font-medium text-foreground ring-1 ring-ring/40");
+  const logs = (to: string) => (
+    <Link className="text-xs text-muted-foreground hover:text-foreground hover:underline" to={to}>
+      logs
+    </Link>
+  );
+  const ipCell = (ip: string, to: string) => (
+    <TableCell className="font-mono text-xs">
+      <Link className="hover:underline" to={to}>
+        {ip}
+      </Link>
+    </TableCell>
+  );
+  const longRange = range === "90d" || range === "1y";
+
+  return (
+    <>
+      <h3 className="mt-6 mb-2 text-sm font-medium">
+        Top client IPs
+        {longRange && <span className="ml-2 text-xs font-normal text-muted-foreground">last 30 days (raw log lines are kept 30 days)</span>}
+      </h3>
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        <button className={chip(picked == null)} onClick={() => setStatus(null)}>
+          All
+        </button>
+        {d.statuses.map((s) => (
+          <button key={s.status} className={cn(chip(picked?.status === s.status), statusTone(s.status))} onClick={() => setStatus(s.status)} title={`${s.requests.toLocaleString()} requests from ${s.clients.toLocaleString()} clients`}>
+            {s.status} <span className="text-muted-foreground">· {s.requests.toLocaleString()}</span>
+          </button>
+        ))}
+      </div>
+
+      {picked ? (
+        <>
+          <p className="mb-2 text-xs text-muted-foreground">
+            {picked.requests.toLocaleString()} requests answered {picked.status}, from {picked.clients.toLocaleString()} {picked.clients === 1 ? "client" : "clients"}
+            {picked.clients > picked.ips.length && ` · top ${picked.ips.length}`}
+          </p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>IP</TableHead>
+                <TableHead className="text-right">Requests</TableHead>
+                <TableHead className="text-right">Share of {picked.status}</TableHead>
+                <TableHead className="text-right">Last</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {picked.ips.map((c) => (
+                <TableRow key={c.ip}>
+                  {ipCell(c.ip, link(c.ip, picked.status))}
+                  <TableCell className="text-right tabular-nums">{c.requests.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{((c.requests / picked.requests) * 100).toFixed(1)}%</TableCell>
+                  <TableCell className="text-right text-muted-foreground" title={dateTime(c.last_at)}>
+                    {ago(c.last_at)}
+                  </TableCell>
+                  <TableCell className="text-right">{logs(link(c.ip, picked.status))}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>IP</TableHead>
+              <TableHead className="text-right">Requests</TableHead>
+              <TableHead className="text-right">4xx</TableHead>
+              <TableHead className="text-right">5xx</TableHead>
+              <TableHead className="text-right">Sent</TableHead>
+              {!vhost && <TableHead className="text-right">Hosts</TableHead>}
+              <TableHead className="text-right">Last</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {d.ips.map((c) => {
+              const err = c.requests > 0 ? ((c.status_4xx + c.status_5xx) / c.requests) * 100 : 0;
+              return (
+                <TableRow key={c.ip}>
+                  {ipCell(c.ip, link(c.ip))}
+                  <TableCell className="text-right tabular-nums">{c.requests.toLocaleString()}</TableCell>
+                  <TableCell className={cn("text-right tabular-nums text-muted-foreground", err >= 50 && c.status_4xx > c.status_5xx && "font-medium text-[color:var(--chart-3)]")}>
+                    {c.status_4xx.toLocaleString()}
+                  </TableCell>
+                  <TableCell className={cn("text-right tabular-nums", c.status_5xx > 0 ? (err >= 50 ? "font-medium text-destructive" : undefined) : "text-muted-foreground")}>
+                    {c.status_5xx.toLocaleString()}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{bytes(c.bytes)}</TableCell>
+                  {!vhost && <TableCell className="text-right tabular-nums text-muted-foreground">{c.vhosts}</TableCell>}
+                  <TableCell className="text-right text-muted-foreground" title={`first ${dateTime(c.first_at)}, last ${dateTime(c.last_at)}`}>
+                    {ago(c.last_at)}
+                  </TableCell>
+                  <TableCell className="text-right">{logs(link(c.ip))}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+    </>
   );
 }
 

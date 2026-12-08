@@ -179,6 +179,64 @@ func TestServerNginxLogs(t *testing.T) {
 	}
 }
 
+func TestServerNginxIPs(t *testing.T) {
+	e := setup(t)
+	server, _ := seedFleet(e)
+	// 10.0.0.1: 6×200 3×404 1×500; 10.0.0.2: 4×500; 10.0.0.3 on another vhost: 2×404.
+	e.exec(`INSERT INTO nginx_logs (time, server_id, id, kind, file, vhost, remote_addr, status, bytes, line)
+		SELECT now() - make_interval(mins => i), $1, i, 'access', '/a', v, a::inet, st, 100, 'x'
+		FROM (VALUES (1, 'shop.example.com', '10.0.0.1', 200), (2, 'shop.example.com', '10.0.0.1', 200),
+		             (3, 'shop.example.com', '10.0.0.1', 200), (4, 'shop.example.com', '10.0.0.1', 200),
+		             (5, 'shop.example.com', '10.0.0.1', 200), (6, 'shop.example.com', '10.0.0.1', 200),
+		             (7, 'shop.example.com', '10.0.0.1', 404), (8, 'shop.example.com', '10.0.0.1', 404),
+		             (9, 'shop.example.com', '10.0.0.1', 404), (10, 'shop.example.com', '10.0.0.1', 500),
+		             (11, 'shop.example.com', '10.0.0.2', 500), (12, 'shop.example.com', '10.0.0.2', 500),
+		             (13, 'shop.example.com', '10.0.0.2', 500), (14, 'shop.example.com', '10.0.0.2', 500),
+		             (15, '_', '10.0.0.3', 404), (16, '_', '10.0.0.3', 404)) AS x(i, v, a, st)`, server)
+	e.exec(`INSERT INTO nginx_logs (time, server_id, id, kind, file, vhost, remote_addr, status, line) VALUES
+		(now() - interval '3 hours', $1, 100, 'access', '/a', 'shop.example.com', '10.0.0.9', 200, 'old'),
+		(now() - interval '1 minute', $1, 101, 'error', '/e', 'shop.example.com', NULL, NULL, 'error line'),
+		(now() - interval '1 minute', $1, 102, 'access', '/a', 'shop.example.com', NULL, NULL, 'unparsed')`, server)
+
+	type client struct {
+		IP       string
+		Requests int64
+		S4xx     int64 `json:"status_4xx"`
+		S5xx     int64 `json:"status_5xx"`
+		Bytes    int64
+	}
+	var got struct {
+		IPs      []client
+		Statuses []struct {
+			Status            int
+			Requests, Clients int64
+			IPs               []client
+		}
+	}
+	c := e.client().login("viewer@example.com")
+	c.get(fmt.Sprintf("/servers/%d/nginx/ips?range=1h", server), &got)
+	if len(got.IPs) != 3 || got.IPs[0].IP != "10.0.0.1" || got.IPs[0].Requests != 10 || got.IPs[0].S4xx != 3 ||
+		got.IPs[0].S5xx != 1 || got.IPs[0].Bytes != 1000 || got.IPs[1].IP != "10.0.0.2" || got.IPs[2].Requests != 2 {
+		t.Fatalf("ips = %+v", got.IPs)
+	}
+	if len(got.Statuses) != 3 {
+		t.Fatalf("statuses = %+v", got.Statuses)
+	}
+	s404, s500 := got.Statuses[1], got.Statuses[2]
+	if got.Statuses[0].Status != 200 || s404.Status != 404 || s404.Requests != 5 || s404.Clients != 2 ||
+		s404.IPs[0].IP != "10.0.0.1" || s404.IPs[0].Requests != 3 {
+		t.Errorf("404 = %+v", s404)
+	}
+	if s500.Requests != 5 || s500.Clients != 2 || s500.IPs[0].IP != "10.0.0.2" || s500.IPs[0].Requests != 4 {
+		t.Errorf("500 = %+v", s500)
+	}
+
+	c.get(fmt.Sprintf("/servers/%d/nginx/ips?range=1h&vhost=_", server), &got)
+	if len(got.IPs) != 1 || got.IPs[0].IP != "10.0.0.3" || len(got.Statuses) != 1 || got.Statuses[0].Status != 404 {
+		t.Errorf("vhost=_: ips %+v statuses %+v", got.IPs, got.Statuses)
+	}
+}
+
 func TestParseLogQuery(t *testing.T) {
 	q, err := parseLogQuery(`status:5xx,404 host:*.example.com path:/api "upstream timed out" -bot level:crit rt:>1.5s file:/var/log/nginx/a_b.log ip:2001:db8::1`)
 	if err != nil {

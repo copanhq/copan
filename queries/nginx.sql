@@ -152,3 +152,45 @@ FROM nginx_traffic t JOIN servers sv ON sv.id = t.server_id
 WHERE t.time >= @since
 GROUP BY t.server_id, sv.name, t.vhost
 ORDER BY t.server_id, t.vhost;
+
+-- name: NginxTopIPs :many
+-- Clients of one server's access logs in [@since, @until), most requests
+-- first, with their 4xx/5xx counts. Scope and @vhosts as NginxTrafficSeries.
+SELECT host(remote_addr)::text AS ip,
+       count(*)::bigint                                              AS requests,
+       count(*) FILTER (WHERE status BETWEEN 400 AND 499)::bigint    AS status_4xx,
+       count(*) FILTER (WHERE status BETWEEN 500 AND 599)::bigint    AS status_5xx,
+       coalesce(sum(bytes), 0)::bigint                               AS bytes,
+       count(DISTINCT vhost)::bigint                                 AS vhosts,
+       min(time)::timestamptz                                        AS first_at,
+       max(time)::timestamptz                                        AS last_at
+FROM nginx_logs
+WHERE server_id = @server_id AND kind = 'access' AND remote_addr IS NOT NULL
+  AND time >= @since AND time < @until
+  AND (@all_vhosts::bool OR vhost = ANY (@allowed::text[]))
+  AND (cardinality(@vhosts::text[]) = 0 OR vhost = ANY (@vhosts::text[]))
+GROUP BY remote_addr
+ORDER BY count(*) DESC, remote_addr
+LIMIT @lim;
+
+-- name: NginxTopIPsByStatus :many
+-- For each response status seen since @since: how many requests got it,
+-- from how many clients, and its @per_status busiest clients.
+WITH per_ip AS (
+    SELECT status, remote_addr, count(*) AS requests, max(time) AS last_at,
+           sum(count(*)) OVER (PARTITION BY status) AS status_requests,
+           count(*) OVER (PARTITION BY status)      AS status_ips,
+           row_number() OVER (PARTITION BY status ORDER BY count(*) DESC, remote_addr) AS rn
+    FROM nginx_logs
+    WHERE server_id = @server_id AND kind = 'access' AND remote_addr IS NOT NULL AND status IS NOT NULL
+      AND time >= @since AND time < @until
+      AND (@all_vhosts::bool OR vhost = ANY (@allowed::text[]))
+      AND (cardinality(@vhosts::text[]) = 0 OR vhost = ANY (@vhosts::text[]))
+    GROUP BY status, remote_addr
+)
+SELECT status::int AS status, host(remote_addr)::text AS ip, requests::bigint AS requests,
+       status_requests::bigint AS status_requests, status_ips::bigint AS status_ips,
+       last_at::timestamptz AS last_at
+FROM per_ip
+WHERE rn <= @per_status::bigint
+ORDER BY status, requests DESC, remote_addr;

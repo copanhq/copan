@@ -141,6 +141,77 @@ func (a *API) serverNginx(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Top clients: how many IPs overall, and per response status.
+const (
+	topIPs          = 10
+	topIPsPerStatus = 10
+)
+
+// serverNginxIPs is the busiest client addresses in a server's access logs
+// over ?range= (raw lines are kept 30 days, so longer ranges see 30 days):
+// overall, and for every response status the busiest clients that got it.
+// ?vhost= limits to one vhost.
+func (a *API) serverNginxIPs(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	v, ok := a.see(w, r, func(v view) bool { return v.hasServer(id) })
+	if !ok {
+		return
+	}
+	all, allowed, err := a.vhostScope(r, v, id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	key, since, _ := rangeParam(r)
+	until := a.Now()
+	from := until.Add(-since)
+	vhosts := []string{}
+	if vh := r.URL.Query().Get("vhost"); vh != "" {
+		vhosts = append(vhosts, vh)
+	}
+
+	// Both queries group raw lines; over 30 days of a busy server that is
+	// a lot of rows, so they share the log search's time limit.
+	ctx, cancel := context.WithTimeout(r.Context(), logSearchTimeout)
+	defer cancel()
+	ips, err := a.q.NginxTopIPs(ctx, db.NginxTopIPsParams{ServerID: id, Since: from, Until: until,
+		AllVhosts: all, Allowed: allowed, Vhosts: vhosts, Lim: topIPs})
+	if err != nil {
+		a.searchFailed(w, r, ctx, err)
+		return
+	}
+	rows, err := a.q.NginxTopIPsByStatus(ctx, db.NginxTopIPsByStatusParams{PerStatus: topIPsPerStatus, ServerID: id,
+		Since: from, Until: until, AllVhosts: all, Allowed: allowed, Vhosts: vhosts})
+	if err != nil {
+		a.searchFailed(w, r, ctx, err)
+		return
+	}
+
+	type client struct {
+		IP       string    `json:"ip"`
+		Requests int64     `json:"requests"`
+		LastAt   time.Time `json:"last_at"`
+	}
+	type status struct {
+		Status   int32    `json:"status"`
+		Requests int64    `json:"requests"` // every request with this status
+		Clients  int64    `json:"clients"`  // distinct addresses that got it
+		IPs      []client `json:"ips"`      // the busiest of them
+	}
+	statuses := []status{}
+	for _, x := range rows {
+		if n := len(statuses); n == 0 || statuses[n-1].Status != x.Status {
+			statuses = append(statuses, status{Status: x.Status, Requests: x.StatusRequests, Clients: x.StatusIps, IPs: []client{}})
+		}
+		s := &statuses[len(statuses)-1]
+		s.IPs = append(s.IPs, client{x.Ip, x.Requests, x.LastAt})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"range": key, "from": from, "to": until, "ips": ips, "statuses": statuses})
+}
+
 // avg is a weighted sum over n, to 0.1 ms; nil when there was nothing.
 func avg(sum float64, n int64) *float64 {
 	if n == 0 {

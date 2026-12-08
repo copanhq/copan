@@ -392,6 +392,16 @@ export interface ServerNginx {
   errors: { vhost: string; level: string; message: string; count: number; first_at: string; last_at: string }[];
 }
 
+/** GET /servers/{id}/nginx/ips: busiest client addresses in the access logs (raw lines: 30 days at most). */
+export interface NginxTopIPs {
+  range: string;
+  from: string;
+  to: string;
+  ips: { ip: string; requests: number; status_4xx: number; status_5xx: number; bytes: number; vhosts: number; first_at: string; last_at: string }[];
+  /** Every status seen, ascending; ips: its busiest clients. */
+  statuses: { status: number; requests: number; clients: number; ips: { ip: string; requests: number; last_at: string }[] }[];
+}
+
 export interface NginxLogLine {
   time: string;
   id: string;
