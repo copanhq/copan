@@ -91,3 +91,49 @@ func TestAlertThresholds(t *testing.T) {
 		t.Errorf("viewer: %d", code)
 	}
 }
+
+func TestSSLReminders(t *testing.T) {
+	e := setup(t)
+	admin := e.client().login("admin@example.com")
+	type values struct {
+		Days         []int `json:"days"`
+		CriticalDays int   `json:"critical_days"`
+	}
+	var got struct {
+		Default values  `json:"default"`
+		Fleet   *values `json:"fleet"`
+		MaxDays int     `json:"max_days"`
+	}
+	admin.get("/ssl-reminders", &got)
+	if fmt.Sprint(got.Default.Days) != "[20 15 7 5 2 1]" || got.Default.CriticalDays != 5 || got.Fleet != nil || got.MaxDays != 365 {
+		t.Fatalf("built-in default: %+v", got)
+	}
+
+	for name, body := range map[string]map[string]any{
+		"none":      {"days": []int{}, "critical_days": 0},
+		"zero":      {"days": []int{0, 5}, "critical_days": 0},
+		"too far":   {"days": []int{400}, "critical_days": 0},
+		"duplicate": {"days": []int{5, 5}, "critical_days": 0},
+		"negative":  {"days": []int{5}, "critical_days": -1},
+	} {
+		if code, b := admin.do("PUT", "/ssl-reminders", body); code != 400 {
+			t.Errorf("%s: %d %s", name, code, b)
+		}
+	}
+
+	if code, b := admin.do("PUT", "/ssl-reminders", map[string]any{"days": []int{3, 30, 10}, "critical_days": 3}); code != 200 {
+		t.Fatalf("PUT: %d %s", code, b)
+	}
+	admin.get("/ssl-reminders", &got)
+	if got.Fleet == nil || fmt.Sprint(got.Fleet.Days) != "[30 10 3]" || got.Fleet.CriticalDays != 3 {
+		t.Fatalf("after PUT: %+v", got.Fleet)
+	}
+	if code, b := admin.do("DELETE", "/ssl-reminders", nil); code != 204 {
+		t.Fatalf("DELETE: %d %s", code, b)
+	}
+	got.Fleet = nil
+	admin.get("/ssl-reminders", &got)
+	if got.Fleet != nil {
+		t.Errorf("after reset: %+v", got.Fleet)
+	}
+}

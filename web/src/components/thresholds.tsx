@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import type { AlertThresholds, ServerSummary, ThresholdMetric, ThresholdMetricKey, ThresholdValues } from "@/lib/types";
+import type { AlertThresholds, ServerSummary, SSLReminders, SSLReminderValues, ThresholdMetric, ThresholdMetricKey, ThresholdValues } from "@/lib/types";
 
 const fail = (e: Error) => toast.error(e.message);
 /** Only the value fields: a ThresholdRow also carries id/server_id/updated_at, which the strict PUT decoder rejects. */
@@ -118,6 +118,103 @@ function Head() {
         <TableHead />
       </TableRow>
     </TableHeader>
+  );
+}
+
+const dayList = (days: number[]) => days.join(", ");
+/** "20, 15, 7" → [20, 15, 7], longest first; null when any entry isn't a whole number of days. */
+function parseDays(text: string): number[] | null {
+  const parts = text.split(/[\s,;]+/).filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => !/^\d+$/.test(p))) return null;
+  return [...new Set(parts.map(Number))].sort((a, b) => b - a);
+}
+const describeReminders = (v: SSLReminderValues) => {
+  const warn = v.days.filter((d) => d > v.critical_days);
+  const crit = v.days.filter((d) => d <= v.critical_days);
+  return [warn.length > 0 && `warning at ${dayList(warn)} days`, crit.length > 0 && `critical at ${dayList(crit)} days`].filter(Boolean).join(", ");
+};
+
+/** When certificate expiry alerts notify: once at each of these days before expiry. */
+function SSLRemindersCard() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["ssl-reminders"], queryFn: () => api.get<SSLReminders>("/ssl-reminders") });
+  const [draft, setDraft] = useState<{ days: string; critical: number } | null>(null);
+  const done = (msg: string) => (r: SSLReminders) => {
+    qc.setQueryData(["ssl-reminders"], r);
+    setDraft(null);
+    toast.success(msg);
+  };
+  const save = useMutation({
+    mutationFn: (v: SSLReminderValues) => api.put<SSLReminders>("/ssl-reminders", v),
+    onSuccess: done("Saved"),
+    onError: fail,
+  });
+  const reset = useMutation({
+    mutationFn: () => api.del("/ssl-reminders"),
+    onSuccess: () => {
+      setDraft(null);
+      qc.invalidateQueries({ queryKey: ["ssl-reminders"] });
+      toast.success("Reset to the built-in default");
+    },
+    onError: fail,
+  });
+
+  if (q.isPending) return <Loading />;
+  if (q.isError) return <ErrorBox error={q.error} />;
+  const current = q.data.fleet ?? q.data.default;
+  const v = draft ?? { days: dayList(current.days), critical: current.critical_days };
+  const days = parseDays(v.days);
+  const invalid = days === null || days.length > 20 || days.some((d) => d < 1 || d > q.data.max_days);
+  const changed = draft !== null && (invalid || dayList(days!) !== dayList(current.days) || v.critical !== current.critical_days);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>SSL certificate reminders</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Notify at days before expiry</span>
+            <Input
+              aria-label="Reminder days"
+              className="h-8 w-64 tabular-nums"
+              value={v.days}
+              aria-invalid={invalid || undefined}
+              onChange={(e) => setDraft({ ...v, days: e.target.value })}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium">Critical within</span>
+            <NumberCell label="Critical within days" unit="days" max={q.data.max_days} value={v.critical} onChange={(critical) => setDraft({ ...v, critical: Math.trunc(critical) })} />
+          </label>
+          <div className="flex gap-1">
+            {changed && (
+              <>
+                <Button size="sm" disabled={invalid || save.isPending} onClick={() => save.mutate({ days: days!, critical_days: v.critical })}>
+                  Save
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
+                  Cancel
+                </Button>
+              </>
+            )}
+            {!changed && q.data.fleet && (
+              <Button variant="ghost" size="icon-sm" title="Reset to the built-in default" disabled={reset.isPending} onClick={() => reset.mutate()}>
+                <RotateCcw />
+              </Button>
+            )}
+          </div>
+        </div>
+        {invalid && <p className="text-xs text-destructive">Whole days from 1 to {q.data.max_days}, separated by commas; at most 20.</p>}
+        <p className="text-xs text-muted-foreground">
+          Now: {describeReminders(current)}
+          {q.data.fleet && <> (built in: {describeReminders(q.data.default)})</>}. Each certificate has one alert that notifies once as expiry comes within each of these
+          days, and once more if it expires or turns invalid; nothing in between. Renewal resolves it. 1 is the last day, in hours. A reminder an open alert already sent
+          isn't sent again after an edit.
+        </p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -236,6 +333,7 @@ export function ThresholdsTab() {
           </div>
         </CardContent>
       </Card>
+      <SSLRemindersCard />
     </div>
   );
 }

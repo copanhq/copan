@@ -140,3 +140,80 @@ func (a *API) deleteAlertThreshold(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// ---- SSL certificate expiry reminders ----
+
+type sslRemindersValues struct {
+	Days         []int `json:"days"`          // days before expiry, longest first
+	CriticalDays int   `json:"critical_days"` // within this many days: critical; 0: only expired or invalid
+}
+
+type sslRemindersView struct {
+	Default sslRemindersValues  `json:"default"` // built in
+	Fleet   *sslRemindersValues `json:"fleet"`   // set in the dashboard; null: the built-in default applies
+	MaxDays int                 `json:"max_days"`
+	// UpdatedAt of the dashboard setting; null with Fleet.
+	UpdatedAt *time.Time `json:"updated_at"`
+}
+
+func sslValuesOf(s alerts.SSLReminders) sslRemindersValues {
+	return sslRemindersValues{Days: s.Days, CriticalDays: s.CriticalDays}
+}
+
+func (a *API) sslRemindersView(row *db.SslReminder) sslRemindersView {
+	v := sslRemindersView{Default: sslValuesOf(alerts.DefaultSSLReminders), MaxDays: alerts.MaxSSLReminderDays}
+	if row != nil {
+		s := alerts.SSLReminders{CriticalDays: int(row.CriticalDays)}
+		for _, d := range row.Days {
+			s.Days = append(s.Days, int(d))
+		}
+		fleet := sslValuesOf(s)
+		v.Fleet, v.UpdatedAt = &fleet, &row.UpdatedAt
+	}
+	return v
+}
+
+func (a *API) sslReminders(w http.ResponseWriter, r *http.Request) {
+	row, err := a.q.GetSSLReminders(r.Context())
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeJSON(w, http.StatusOK, a.sslRemindersView(nil))
+	case err != nil:
+		a.fail(w, r, err)
+	default:
+		writeJSON(w, http.StatusOK, a.sslRemindersView(&row))
+	}
+}
+
+// setSSLReminders sets the days before expiry at which certificate alerts
+// notify. An open alert keeps the reminders it already sent.
+func (a *API) setSSLReminders(w http.ResponseWriter, r *http.Request) {
+	var req sslRemindersValues
+	if !decode(w, r, &req) {
+		return
+	}
+	s, err := alerts.SSLReminders{Days: req.Days, CriticalDays: req.CriticalDays}.Normalize()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	days := make([]int16, len(s.Days))
+	for i, d := range s.Days {
+		days[i] = int16(d)
+	}
+	row, err := a.q.SetSSLReminders(r.Context(), db.SetSSLRemindersParams{Days: days, CriticalDays: int16(s.CriticalDays)})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a.sslRemindersView(&row))
+}
+
+// deleteSSLReminders resets the reminders to the built-in default.
+func (a *API) deleteSSLReminders(w http.ResponseWriter, r *http.Request) {
+	if _, err := a.q.DeleteSSLReminders(r.Context()); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

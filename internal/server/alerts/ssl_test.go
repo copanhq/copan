@@ -14,41 +14,77 @@ import (
 	"github.com/copanhq/copan/internal/server/notify"
 )
 
-func TestSSLStageAndTimeLeft(t *testing.T) {
+func TestSSLRemindersReachedAndTimeLeft(t *testing.T) {
 	const day = 24 * time.Hour
+	rem, err := DefaultSSLReminders.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
-		left  time.Duration
-		stage int
-		text  string
+		left time.Duration
+		days int // 0: before the first reminder
+		sev  string
+		text string
 	}{
-		{20 * day, 1, "20 days"}, // check says warn, this clock disagrees: still the first stage
-		{15 * day, 1, "15 days"},
-		{15*day - time.Minute, 1, "15 days"},
-		{12 * day, 1, "12 days"},
-		{10 * day, 2, "10 days"},
-		{10*day - time.Second, 2, "10 days"},
-		{6 * day, 2, "6 days"},
-		{5 * day, 3, "5 days"},
-		{36 * time.Hour, 3, "2 days"},
-		{25 * time.Hour, 3, "1 day"},
-		{24 * time.Hour, 4, "24 hours"},
-		{24*time.Hour - time.Minute, 4, "24 hours"},
-		{90 * time.Minute, 4, "2 hours"},
-		{61 * time.Minute, 4, "1 hour"},
-		{20 * time.Minute, 4, "less than an hour"},
+		{21 * day, 0, "", "21 days"},
+		{20*day + time.Minute, 0, "", "20 days"},
+		{20 * day, 20, "warning", "20 days"},
+		{16 * day, 20, "warning", "16 days"},
+		{15 * day, 15, "warning", "15 days"},
+		{8 * day, 15, "warning", "8 days"},
+		{7 * day, 7, "warning", "7 days"},
+		{6 * day, 7, "warning", "6 days"},
+		{5 * day, 5, "critical", "5 days"},
+		{3 * day, 5, "critical", "3 days"},
+		{2 * day, 2, "critical", "2 days"},
+		{36 * time.Hour, 2, "critical", "2 days"},
+		{25 * time.Hour, 2, "critical", "1 day"},
+		{24 * time.Hour, 1, "critical", "24 hours"},
+		{90 * time.Minute, 1, "critical", "2 hours"},
+		{20 * time.Minute, 1, "critical", "less than an hour"},
 	} {
-		if got := sslStage(SSLStages, c.left) + 1; got != c.stage {
-			t.Errorf("stage(%s) = %d, want %d", c.left, got, c.stage)
+		days, ok := rem.reached(c.left)
+		if !ok {
+			days = 0
+		}
+		if days != c.days {
+			t.Errorf("reached(%s) = %d, want %d", c.left, days, c.days)
+		}
+		if ok && rem.severity(days) != c.sev {
+			t.Errorf("severity(%d) = %s, want %s", days, rem.severity(days), c.sev)
 		}
 		if got := timeLeft(c.left); got != c.text {
 			t.Errorf("timeLeft(%s) = %q, want %q", c.left, got, c.text)
 		}
 	}
+	if rem.Window() != 20*day {
+		t.Errorf("window = %s", rem.Window())
+	}
 }
 
-// One certificate walked from 15 days left to expiry and renewal: exactly one
-// notification per stage, none while the stage holds, a recovery on renewal,
-// and a fresh alert from stage 1 on the next cycle.
+func TestSSLRemindersNormalize(t *testing.T) {
+	got, err := SSLReminders{Days: []int{1, 7, 30, 3}, CriticalDays: 3}.Normalize()
+	if err != nil || !slices.Equal(got.Days, []int{30, 7, 3, 1}) || got.CriticalDays != 3 {
+		t.Errorf("normalize = %+v, %v", got, err)
+	}
+	for _, bad := range []SSLReminders{
+		{},
+		{Days: []int{0, 5}},
+		{Days: []int{366}},
+		{Days: []int{5, 5}},
+		{Days: []int{5}, CriticalDays: -1},
+		{Days: make([]int, 21)},
+	} {
+		if _, err := bad.Normalize(); err == nil {
+			t.Errorf("normalize(%+v) accepted", bad)
+		}
+	}
+}
+
+// One certificate walked from 20 days left to expiry and renewal with the
+// default reminders (20, 15, 7, 5, 2 days and the last day): exactly one
+// notification per reminder, none in between or while the check can't
+// connect, a recovery on renewal, and a fresh alert on the next cycle.
 func TestSSLEscalation(t *testing.T) {
 	w := seed(t)
 	ctx := context.Background()
@@ -65,7 +101,7 @@ func TestSSLEscalation(t *testing.T) {
 	subject := fmt.Sprintf("check:%d", id)
 
 	var at time.Time
-	e := &Engine{Pool: w.pool, Rules: []Rule{SSLExpiring{Stages: SSLStages}}, Now: func() time.Time { return at }}
+	e := &Engine{Pool: w.pool, Rules: []Rule{SSLExpiring{}}, Now: func() time.Time { return at }} // reminders from the table: none set, the default
 	alert := func() db.Alert {
 		t.Helper()
 		open, _ := q.ListOpenAlertsForRule(ctx, "ssl")
@@ -112,22 +148,26 @@ func TestSSLEscalation(t *testing.T) {
 	const day = 24 * time.Hour
 	const host = ": pay.example.com"
 
-	step("16 days, check ok", 16*day, "", nil, "", "", 0)
-	setCert("warn", notAfter) // the check runs inside 15 days
-	step("15 days", 15*day, notify.EventOpened, ops, "warning", "SSL certificate expires in 15 days"+host, 1)
-	step("15 days again", 15*day-time.Minute, "", nil, "warning", "SSL certificate expires in 15 days"+host, 1)
-	step("12 days", 12*day, "", nil, "warning", "SSL certificate expires in 12 days"+host, 1)
-	step("10 days", 10*day, notify.EventEscalated, ops, "warning", "SSL certificate expires in 10 days"+host, 2)
-	step("10 days again", 10*day-time.Hour, "", nil, "warning", "SSL certificate expires in 10 days"+host, 2)
-	step("7 days", 7*day, "", nil, "warning", "SSL certificate expires in 7 days"+host, 2)
-	step("5 days", 5*day, notify.EventEscalated, both, "critical", "SSL certificate expires in 5 days"+host, 3)
-	step("3 days", 3*day, "", nil, "critical", "SSL certificate expires in 3 days"+host, 3)
-	step("24 hours", 24*time.Hour, notify.EventEscalated, both, "critical", "SSL certificate expires in 24 hours"+host, 4)
-	step("6 hours", 6*time.Hour, "", nil, "critical", "SSL certificate expires in 6 hours"+host, 4)
+	step("21 days", 21*day, "", nil, "", "", 0)
+	step("20 days, check still ok", 20*day, notify.EventOpened, ops, "warning", "SSL certificate expires in 20 days"+host, 346)
+	setCert("warn", notAfter) // the check runs inside 20 days
+	step("20 days again", 20*day-time.Minute, "", nil, "warning", "SSL certificate expires in 20 days"+host, 346)
+	step("17 days", 17*day, "", nil, "warning", "SSL certificate expires in 17 days"+host, 346)
+	step("15 days", 15*day, notify.EventEscalated, ops, "warning", "SSL certificate expires in 15 days"+host, 351)
+	setCert("unknown", notAfter) // a run that couldn't connect keeps the last certificate (checks.Store)
+	step("can't connect, 12 days", 12*day, "", nil, "warning", "SSL certificate expires in 12 days"+host, 351)
+	setCert("warn", notAfter)
+	step("10 days", 10*day, "", nil, "warning", "SSL certificate expires in 10 days"+host, 351)
+	step("7 days", 7*day, notify.EventEscalated, ops, "warning", "SSL certificate expires in 7 days"+host, 359)
+	step("5 days", 5*day, notify.EventEscalated, both, "critical", "SSL certificate expires in 5 days"+host, 361)
+	step("3 days", 3*day, "", nil, "critical", "SSL certificate expires in 3 days"+host, 361)
+	step("2 days", 2*day, notify.EventEscalated, both, "critical", "SSL certificate expires in 2 days"+host, 364)
+	step("24 hours", 24*time.Hour, notify.EventEscalated, both, "critical", "SSL certificate expires in 24 hours"+host, 365)
+	step("6 hours", 6*time.Hour, "", nil, "critical", "SSL certificate expires in 6 hours"+host, 365)
 
 	// The text sent with the last warning says hours.
 	m := MessageFor(alert(), notify.EventEscalated)
-	if m.Title != "SSL certificate expires in 6 hours"+host || m.Detail != "certificate expires "+notAfter.UTC().Format("2006-01-02 15:04")+" UTC, issuer R11" || m.Stage != 4 {
+	if m.Title != "SSL certificate expires in 6 hours"+host || m.Detail != "certificate expires "+notAfter.UTC().Format("2006-01-02 15:04")+" UTC, issuer R11" || m.Stage != 365 {
 		t.Errorf("message = %+v", m)
 	}
 
@@ -148,10 +188,19 @@ func TestSSLEscalation(t *testing.T) {
 		t.Errorf("after renewal: %+v, queued %d", sum, len(queued))
 	}
 
-	// Next cycle starts at stage 1 in a new alert.
+	// Next cycle starts in a new alert, at the reminder it is within.
 	notAfter = renewed
 	setCert("warn", notAfter)
-	step("next cycle, 14 days", 14*day, notify.EventOpened, ops, "warning", "SSL certificate expires in 14 days"+host, 1)
+	step("next cycle, 14 days", 14*day, notify.EventOpened, ops, "warning", "SSL certificate expires in 14 days"+host, 351)
+
+	// Reminders edited in the dashboard: the one already sent (15 days) isn't
+	// sent again, the next one (10 days) is new.
+	if _, err := q.SetSSLReminders(ctx, db.SetSSLRemindersParams{Days: []int16{15, 10, 1}, CriticalDays: 1}); err != nil {
+		t.Fatal(err)
+	}
+	step("edited, 13 days", 13*day, "", nil, "warning", "SSL certificate expires in 13 days"+host, 351)
+	step("edited, 10 days", 10*day, notify.EventEscalated, ops, "warning", "SSL certificate expires in 10 days"+host, 356)
+	step("edited, 5 days: warning now", 5*day, "", nil, "warning", "SSL certificate expires in 5 days"+host, 356)
 	all, _ := q.ListRecentAlerts(ctx, 50)
 	n := 0
 	for _, a := range all {
@@ -174,7 +223,7 @@ func TestSSLExpiredAfterWarnings(t *testing.T) {
 	exec(t, w.pool, `UPDATE checks SET detail = jsonb_build_object('not_after', $1::text) WHERE id = $2`, notAfter.Format(time.RFC3339), id)
 	exec(t, w.pool, `UPDATE checks SET active = false WHERE type = 'ssl' AND id <> $1`, id)
 	at := now
-	e := &Engine{Pool: w.pool, Rules: []Rule{SSLExpiring{Stages: SSLStages}}, Now: func() time.Time { return at }}
+	e := &Engine{Pool: w.pool, Rules: []Rule{SSLExpiring{Reminders: &DefaultSSLReminders}}, Now: func() time.Time { return at }}
 
 	if sum, _ := evaluate(t, e); sum.Opened != 1 {
 		t.Fatalf("opened inside the last day: %+v", sum)
@@ -189,7 +238,7 @@ func TestSSLExpiredAfterWarnings(t *testing.T) {
 	}
 	open, _ := q.ListOpenAlertsForRule(context.Background(), "ssl")
 	for _, a := range open {
-		if a.Subject == fmt.Sprintf("check:%d", id) && (a.Stage != 5 || a.Title != "SSL certificate expired: pay.example.com") {
+		if a.Subject == fmt.Sprintf("check:%d", id) && (a.Stage != sslStageExpired || a.Title != "SSL certificate expired: pay.example.com") {
 			t.Errorf("expired alert: %+v", a)
 		}
 	}

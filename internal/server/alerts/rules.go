@@ -23,8 +23,8 @@ type Finding struct {
 	// next evaluation means the same alert.
 	Subject  string
 	Severity string // notify.SeverityWarning or notify.SeverityCritical
-	// Stage grades the problem for rules that escalate (SSL expiry: 15 days,
-	// 10 days, …). An open alert notifies again, once, each time a finding's
+	// Stage grades the problem for rules that escalate (SSL expiry: 20 days,
+	// 15 days, …). An open alert notifies again, once, each time a finding's
 	// stage is above the highest it has reached; 0 for rules without stages.
 	Stage    int
 	Title    string
@@ -45,7 +45,7 @@ func Defaults() []Rule {
 	return []Rule{
 		AgentSilent{After: 3 * time.Minute},
 		SiteDown{MinFails: 2},
-		SSLExpiring{Stages: SSLStages},
+		SSLExpiring{}, // reminders from Settings → Alert thresholds
 		DomainExpiring{},
 		DiskFull{},
 		MetricHigh{Metric: "cpu"},

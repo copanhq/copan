@@ -56,6 +56,34 @@ func (q *Queries) DeleteAlertThreshold(ctx context.Context, id int64) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const deleteSSLReminders = `-- name: DeleteSSLReminders :execrows
+DELETE FROM ssl_reminders WHERE id = 1
+`
+
+func (q *Queries) DeleteSSLReminders(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSSLReminders)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getSSLReminders = `-- name: GetSSLReminders :one
+SELECT id, days, critical_days, updated_at FROM ssl_reminders WHERE id = 1
+`
+
+func (q *Queries) GetSSLReminders(ctx context.Context) (SslReminder, error) {
+	row := q.db.QueryRow(ctx, getSSLReminders)
+	var i SslReminder
+	err := row.Scan(
+		&i.ID,
+		&i.Days,
+		&i.CriticalDays,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listAlertThresholds = `-- name: ListAlertThresholds :many
 SELECT t.id, t.server_id, t.metric, t.warn, t.critical, t.window_seconds, t.updated_at, s.name AS server_name
 FROM alert_thresholds t LEFT JOIN servers s ON s.id = t.server_id
@@ -134,6 +162,30 @@ func (q *Queries) SetAlertThreshold(ctx context.Context, arg SetAlertThresholdPa
 		&i.Warn,
 		&i.Critical,
 		&i.WindowSeconds,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setSSLReminders = `-- name: SetSSLReminders :one
+INSERT INTO ssl_reminders (id, days, critical_days)
+VALUES (1, $1::smallint[], $2)
+ON CONFLICT (id) DO UPDATE SET days = excluded.days, critical_days = excluded.critical_days, updated_at = now()
+RETURNING id, days, critical_days, updated_at
+`
+
+type SetSSLRemindersParams struct {
+	Days         []int16 `json:"days"`
+	CriticalDays int16   `json:"critical_days"`
+}
+
+func (q *Queries) SetSSLReminders(ctx context.Context, arg SetSSLRemindersParams) (SslReminder, error) {
+	row := q.db.QueryRow(ctx, setSSLReminders, arg.Days, arg.CriticalDays)
+	var i SslReminder
+	err := row.Scan(
+		&i.ID,
+		&i.Days,
+		&i.CriticalDays,
 		&i.UpdatedAt,
 	)
 	return i, err

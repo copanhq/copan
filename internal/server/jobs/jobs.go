@@ -262,7 +262,16 @@ func (w *runCheckWorker) Work(ctx context.Context, job *river.Job[RunCheckArgs])
 	if !c.Active {
 		return nil
 	}
-	r := w.d.Checker.Run(ctx, c.Type, c.Target)
+	var r checks.Result
+	if c.Type == checks.TypeSSL { // "warn" from the first expiry reminder set in the dashboard
+		rem, err := alerts.LoadSSLReminders(ctx, q)
+		if err != nil {
+			return err
+		}
+		r = w.d.Checker.SSLWithin(ctx, c.Target, rem.Window())
+	} else {
+		r = w.d.Checker.Run(ctx, c.Type, c.Target)
+	}
 	if ctx.Err() != nil {
 		return ctx.Err() // shutting down: don't record a bogus failure
 	}

@@ -329,6 +329,13 @@ type SiteVuln struct {
 	Backfilled  bool        `json:"backfilled"`
 }
 
+type SslReminder struct {
+	ID           int16     `json:"id"`
+	Days         []int16   `json:"days"`
+	CriticalDays int16     `json:"critical_days"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
 type User struct {
 	ID           int64      `json:"id"`
 	Email        string     `json:"email"`

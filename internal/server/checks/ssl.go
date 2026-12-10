@@ -18,10 +18,15 @@ import (
 // hostname against the system roots, like a browser would.
 //
 //	fail: invalid chain, wrong name, expired
-//	warn: valid, expires within SSLWarn (15 days; the alert escalates at 10, 5 days and 24 hours)
-//	unknown: no TLS connection possible (http-only site, DNS or network down:
-//	         reachability is the uptime check's alert)
+//	warn: valid, expires within SSLWarn (the first expiry reminder)
+//	unknown: no TLS connection possible (http-only site, DNS or network down,
+//	         handshake timed out or reset: reachability is the uptime check's alert)
 func (c *Checker) SSL(ctx context.Context, host string) Result {
+	return c.SSLWithin(ctx, host, c.SSLWarn)
+}
+
+// SSLWithin is SSL with a certificate expiring within warn reported as "warn".
+func (c *Checker) SSLWithin(ctx context.Context, host string, warn time.Duration) Result {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
@@ -41,6 +46,10 @@ func (c *Checker) SSL(ctx context.Context, host string) Result {
 	// then verify ourselves for a precise message.
 	conn := tls.Client(raw, &tls.Config{ServerName: host, InsecureSkipVerify: true}) //nolint:gosec // verified below
 	if err := conn.HandshakeContext(ctx); err != nil {
+		// A slow or dropped connection says nothing about the certificate.
+		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) || errors.Is(err, syscall.ECONNRESET) {
+			return Result{Status: StatusUnknown, Message: "TLS handshake didn't complete: " + describeNetErr(err), Detail: map[string]any{"error": err.Error()}}
+		}
 		return Result{Status: StatusFail, Message: "TLS handshake failed: " + err.Error(), Detail: map[string]any{"error": err.Error()}}
 	}
 	certs := conn.ConnectionState().PeerCertificates
@@ -77,7 +86,7 @@ func (c *Checker) SSL(ctx context.Context, host string) Result {
 	case verr != nil:
 		detail["error"] = verr.Error()
 		return Result{Status: StatusFail, Message: "certificate invalid: " + verifyReason(verr), Detail: detail}
-	case leaf.NotAfter.Sub(now) <= c.SSLWarn:
+	case leaf.NotAfter.Sub(now) <= warn:
 		return Result{Status: StatusWarn, Message: "certificate expires " + expiry, Detail: detail}
 	}
 	return Result{Status: StatusOK, Message: "valid until " + expiry, Detail: detail}

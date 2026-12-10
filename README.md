@@ -356,7 +356,7 @@ ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.He
 | Alert | Fires when |
 | --- | --- |
 | Site down | 2 failed uptime checks in a row |
-| SSL expiring | Certificate expires within 15 days (warning); notifies again at 10 days (warning), 5 days and 24 hours (critical), and when it expires. Renewal resolves it |
+| SSL expiring | One alert per certificate that notifies once at 20, 15 and 7 days before expiry (warning), at 5 days, 2 days and the last day (critical), and when it expires or turns invalid; nothing in between. Days and the critical point are set in **Settings → Alert thresholds**. A check that can't connect keeps the last certificate, so it doesn't resolve and re-send the alert. Renewal resolves it |
 | Domain expiring | Registration expires in under 30 days |
 | Agent silent | No report for 3 minutes |
 | Disk full | Space or inodes of a mount over 85% (warning), over 95% (critical) |

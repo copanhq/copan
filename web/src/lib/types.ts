@@ -642,3 +642,18 @@ export interface AlertThresholds {
   metrics: ThresholdMetric[];
   overrides: ThresholdRow[];
 }
+
+/** GET /ssl-reminders: days before certificate expiry at which the SSL alert notifies (admin). */
+export interface SSLReminderValues {
+  /** Days before expiry, longest first. */
+  days: number[];
+  /** Within this many days the alert is critical; 0 = only once expired or invalid. */
+  critical_days: number;
+}
+export interface SSLReminders {
+  default: SSLReminderValues;
+  /** Set in the dashboard; null = the built-in default applies. */
+  fleet: SSLReminderValues | null;
+  max_days: number;
+  updated_at: string | null;
+}

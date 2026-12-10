@@ -66,3 +66,37 @@ func TestStoreDNS(t *testing.T) {
 		t.Errorf("after unknown: %s %s", c.Status, c.Detail)
 	}
 }
+
+// TestStoreSSLUnknown: an SSL run that couldn't connect keeps the last
+// certificate, so the expiry alert keeps judging it instead of resolving.
+func TestStoreSSLUnknown(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	q := db.New(pool)
+	if err := q.UpsertCheckTargets(ctx, db.UpsertCheckTargetsParams{Targets: []string{"shop.example.com"}, Types: []string{TypeSSL}}); err != nil {
+		t.Fatal(err)
+	}
+	get := func() db.Check {
+		cs, err := q.ListActiveChecks(ctx)
+		if err != nil || len(cs) != 1 {
+			t.Fatalf("checks = %v, %v", cs, err)
+		}
+		return cs[0]
+	}
+	at := time.Now()
+	notAfter := at.Add(10 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	if err := Store(ctx, q, get(), Result{Status: StatusWarn, Message: "certificate expires", Detail: map[string]any{"not_after": notAfter}}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := Store(ctx, q, get(), Result{Status: StatusUnknown, Message: "can't connect: timeout", Detail: map[string]any{"error": "i/o timeout"}}, at); err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		NotAfter string `json:"not_after"`
+	}
+	c := get()
+	json.Unmarshal(c.Detail, &d)
+	if c.Status != StatusUnknown || c.Message != "can't connect: timeout" || d.NotAfter != notAfter {
+		t.Errorf("after unknown: %s %q %s", c.Status, c.Message, c.Detail)
+	}
+}

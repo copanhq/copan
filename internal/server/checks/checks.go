@@ -82,9 +82,10 @@ type Checker struct {
 	delegations map[string]delegationCache
 }
 
-// DefaultSSLWarn: a certificate expiring within this is "warn". The alert
-// rule escalates inside it (internal/server/alerts.SSLStages).
-const DefaultSSLWarn = 15 * 24 * time.Hour
+// DefaultSSLWarn: a certificate expiring within this is "warn", the first
+// of the default reminders (internal/server/alerts.DefaultSSLReminders). The
+// check worker passes the first reminder set in the dashboard instead.
+const DefaultSSLWarn = 20 * 24 * time.Hour
 
 func New() *Checker {
 	d := &net.Dialer{Timeout: 10 * time.Second}
@@ -213,8 +214,10 @@ func Store(ctx context.Context, q *db.Queries, check db.Check, r Result, at time
 	if err != nil || r.Detail == nil {
 		detail = []byte("{}")
 	}
-	// A DNS run that couldn't ask keeps the last records it saw, for the site page.
-	if (check.Type == TypeDNS || check.Type == TypeDNSZone) && r.Status == StatusUnknown && len(check.Detail) > 0 {
+	// A DNS run that couldn't ask keeps the last records it saw, for the site
+	// page; an SSL run that couldn't connect keeps the last certificate, which
+	// the expiry alert keeps judging (a timeout mustn't resolve and reopen it).
+	if (check.Type == TypeDNS || check.Type == TypeDNSZone || check.Type == TypeSSL) && r.Status == StatusUnknown && len(check.Detail) > 0 {
 		detail = check.Detail
 	}
 	if err := q.UpdateCheckResult(ctx, db.UpdateCheckResultParams{
