@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+
+# An upgrade keeps the old agent running until postinst restarts it.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	deb-systemd-invoke stop copan-agent-update.timer copan-agent.service >/dev/null || true
+fi

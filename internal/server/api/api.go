@@ -102,8 +102,6 @@ func (a *API) Handler() http.Handler {
 			r.Get("/ssl-reminders", a.sslReminders)
 			r.Put("/ssl-reminders", a.setSSLReminders)
 			r.Delete("/ssl-reminders", a.deleteSSLReminders)
-			r.Get("/agent-updates", a.agentUpdates)
-			r.Put("/agent-updates/rollout", a.setRollout)
 			r.Get("/users", a.users)
 			r.Post("/users", a.addUser)
 			r.Patch("/users/{id}", a.updateUser)

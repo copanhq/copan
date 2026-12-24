@@ -192,21 +192,6 @@ func TestInstructions(t *testing.T) {
 	a.Trigger("no-such-collector", "test") // ignored, no panic
 }
 
-type fakeUpdater struct {
-	got atomic.Pointer[agentv1.AgentUpdate]
-}
-
-func (f *fakeUpdater) Offer(_ context.Context, u *agentv1.AgentUpdate) { f.got.Store(u) }
-
-func TestUpdateOffer(t *testing.T) {
-	in := make(chan *agentv1.Instructions, 1)
-	u := &fakeUpdater{}
-	stop := start(t, &Agent{Queue: &fakeQueue{}, Instructions: in, Updater: u})
-	defer stop()
-	in <- &agentv1.Instructions{Update: &agentv1.AgentUpdate{Version: "0.2.0"}}
-	waitFor(t, "offer", func() bool { return u.got.Load().GetVersion() == "0.2.0" })
-}
-
 func TestInventoryCollector(t *testing.T) {
 	root, err := os.OpenRoot(filepath.Join("..", "testdata", "web-laravel"))
 	if err != nil {

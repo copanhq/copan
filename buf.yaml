@@ -5,5 +5,7 @@ lint:
   use:
     - STANDARD
 breaking:
+  # What a mixed fleet needs: the wire (and JSON) format. Removed fields must
+  # be reserved; the generated Go code may change, it is only used in here.
   use:
-    - FILE
+    - WIRE_JSON

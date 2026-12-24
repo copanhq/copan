@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+remove)
+	# Its keyring went with the package: left behind, it would break apt-get update.
+	rm -f /etc/apt/sources.list.d/copan-agent.sources
+	;;
+purge)
+	rm -f /etc/apt/sources.list.d/copan-agent.sources
+	rm -rf /etc/copan /var/lib/copan /etc/systemd/system/copan-agent.service.d
+	if getent passwd copan >/dev/null; then
+		userdel copan || true
+	fi
+	if [ -x /usr/bin/deb-systemd-helper ]; then
+		deb-systemd-helper purge copan-agent.service copan-agent-update.timer >/dev/null || true
+		deb-systemd-helper unmask copan-agent.service copan-agent-update.timer >/dev/null || true
+	fi
+	;;
+esac
+
+if [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload || true
+fi

@@ -15,9 +15,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -33,7 +31,6 @@ import (
 	"github.com/copanhq/copan/internal/agent/queue"
 	"github.com/copanhq/copan/internal/agent/run"
 	"github.com/copanhq/copan/internal/agent/sender"
-	"github.com/copanhq/copan/internal/agent/update"
 )
 
 // Set at build time: go build -ldflags "-X main.version=0.1.0".
@@ -54,8 +51,6 @@ Commands:
   scan       print host and site inventory as JSON (read-only, no network)
   metrics    print resource samples as JSON lines (what run sends every 30s)
   run        run the agent: collect and push to the server
-  install-update
-             install a release the agent staged (root; run by copan-agent-update.service)
   version    print version
 
 Run "copan-agent <command> -h" for command flags.
@@ -83,8 +78,6 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = cmdMetrics(ctx, rest, stdout, stderr)
 	case "run":
 		err = cmdRun(ctx, rest, stderr)
-	case "install-update":
-		err = cmdInstallUpdate(ctx, rest, stderr)
 	case "version", "-v", "--version":
 		fmt.Fprintln(stdout, version)
 		return exitOK
@@ -311,7 +304,6 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		}
 	}
 
-	stager := newStager(cfg, log)
 	instr := make(chan *agentv1.Instructions, 1)
 	snd := sender.New(sender.Options{
 		Client:       client,
@@ -320,8 +312,6 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Hostname:     id.Hostname,
 		Log:          log,
 		Instructions: instr,
-		UpdateStatus: stager.Status,
-		Reported:     stager.Reported,
 	})
 
 	st := q.Stats()
@@ -354,90 +344,10 @@ func runAgent(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Instructions: instr,
 		Log:          log,
 	}
-	if stager.Enabled() {
-		a.Updater = stager
-	}
 	err = a.Run(ctx)
 
 	st = q.Stats()
 	log.Info("copan-agent stopped", "queued", st.Len, "dropped", st.Dropped)
-	return err
-}
-
-// newStager sets up self-update with the keys this host trusts
-// (/etc/copan/release-keys, else the compiled-in official keys). Without any
-// it stays off (Status is nil, offers are ignored) but still leaves the health
-// marker, so a root installer waiting on this binary can tell it works.
-func newStager(cfg *config.Config, log *slog.Logger) *update.Stager {
-	keys, fromFile, err := update.LoadKeys(update.DefaultKeysFile, true)
-	switch {
-	case err != nil:
-		log.Error("self-update disabled: cannot load release keys", "err", err)
-	case len(keys) == 0 && fromFile:
-		log.Info("self-update disabled by " + update.DefaultKeysFile + "; upgrade with install.sh")
-	case len(keys) == 0:
-		log.Info("self-update disabled: this build has no release keys; upgrade with install.sh")
-	}
-	return &update.Stager{
-		Dir:       update.DefaultDir,
-		ServerURL: cfg.ServerURL,
-		Version:   version,
-		Keys:      keys,
-		Log:       log,
-	}
-}
-
-// ---- install-update ----
-
-func cmdInstallUpdate(ctx context.Context, args []string, stderr io.Writer) error {
-	flags := flag.NewFlagSet("install-update", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	dir := flags.String("dir", update.DefaultDir, "update directory the agent stages releases in")
-	bin := flags.String("bin", "", "installed binary to replace (default: this executable)")
-	service := flags.String("service", "copan-agent.service", "systemd unit to restart")
-	timeout := flags.Duration("timeout", update.DefaultHealthTimeout, "how long the new agent has to report before rolling back")
-	keysFile := flags.String("keys-file", update.DefaultKeysFile, "trusted release keys; when missing, the keys compiled into this binary")
-	if err := parseFlags(flags, args); err != nil {
-		return err
-	}
-	if *bin == "" {
-		exe, err := os.Executable()
-		if err == nil {
-			exe, err = filepath.EvalSymlinks(exe)
-		}
-		if err != nil {
-			return fmt.Errorf("locate this binary: %w (pass --bin)", err)
-		}
-		*bin = exe
-	}
-	// Strict: the file must be root's alone, or the copan user could trust
-	// its own key and have root install anything.
-	keys, _, err := update.LoadKeys(*keysFile, true)
-	if err != nil {
-		return err
-	}
-	in := &update.Installer{
-		Dir:     *dir,
-		Bin:     *bin,
-		Version: version,
-		Keys:    keys,
-		Timeout: *timeout,
-		Log:     slog.Default(),
-		Restart: func(ctx context.Context) error {
-			ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			defer cancel()
-			out, err := exec.CommandContext(ctx, "systemctl", "restart", *service).CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("systemctl restart %s: %w: %s", *service, err, out)
-			}
-			return nil
-		},
-	}
-	err = in.Run(ctx)
-	if errors.Is(err, update.ErrNothingStaged) {
-		slog.Info("nothing staged", "dir", *dir)
-		return nil
-	}
 	return err
 }
 

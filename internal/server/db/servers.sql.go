@@ -39,7 +39,7 @@ func (q *Queries) CreateServer(ctx context.Context, name string) (int64, error) 
 }
 
 const getServer = `-- name: GetServer :one
-SELECT id, name, token_hash, machine_id, hostname, agent_version, host, host_at, inventory_warnings, inventory_at, last_seen_at, created_at, update_state, update_version, update_error, update_changed_at, update_offered_version, update_offered_at FROM servers WHERE id = $1
+SELECT id, name, token_hash, machine_id, hostname, agent_version, host, host_at, inventory_warnings, inventory_at, last_seen_at, created_at FROM servers WHERE id = $1
 `
 
 func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
@@ -58,12 +58,6 @@ func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
 		&i.InventoryAt,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.UpdateState,
-		&i.UpdateVersion,
-		&i.UpdateError,
-		&i.UpdateChangedAt,
-		&i.UpdateOfferedVersion,
-		&i.UpdateOfferedAt,
 	)
 	return i, err
 }

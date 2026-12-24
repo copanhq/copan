@@ -4,7 +4,7 @@
 import { Badge } from "@/components/ui/badge";
 import { authEventLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AgentUpdateStatus, AuthEventType, CheckStatus, EOLStatus, Fail2banState, RolloutPhase, ServerStatus, WafMode } from "@/lib/types";
+import type { AuthEventType, CheckStatus, EOLStatus, Fail2banState, ServerStatus, WafMode } from "@/lib/types";
 
 const tone = {
   good: "bg-ok/15 text-[#13744C] border-ok/30 dark:text-ok",
@@ -76,32 +76,6 @@ export function AuthEventBadge({ event }: { event: AuthEventType | "" }) {
   if (!event) return <span className="text-muted-foreground">—</span>;
   const t = event.endsWith("_failed") ? "bad" : event.startsWith("user_") || event.startsWith("group_") || event === "password_changed" ? "warn" : "muted";
   return <Pill t={t}>{authEventLabel(event)}</Pill>;
-}
-
-/** The agent's self-update, when something is going on or went wrong; nothing when idle or done. */
-export function AgentUpdateBadge({ update }: { update: AgentUpdateStatus | null }) {
-  if (!update || update.state === "idle" || update.state === "installed") return null;
-  const t = update.state === "failed" || update.state === "rolled_back" ? "bad" : update.error ? "warn" : "muted";
-  const text = {
-    downloading: update.error ? `retrying ${update.version}` : `downloading ${update.version}`,
-    staged: `installing ${update.version}`,
-    failed: `update ${update.version} failed`,
-    rolled_back: `${update.version} rolled back`,
-  }[update.state];
-  return (
-    <Pill t={t} plain title={update.error || undefined}>
-      {text}
-    </Pill>
-  );
-}
-
-export function RolloutPhaseBadge({ phase }: { phase: RolloutPhase }) {
-  if (!phase) return <span className="text-muted-foreground">—</span>;
-  const t = phase === "done" ? "good" : phase === "failed" ? "bad" : phase === "updating" ? "warn" : "muted";
-  const text = { done: "done", manual: "manual (install.sh)", no_build: "no build for arch", failed: "failed", updating: "updating", waiting: "waiting" }[phase];
-  return <Pill t={t} plain>
-      {text}
-    </Pill>;
 }
 
 /** A thin bar for percentages, red above 85%. */

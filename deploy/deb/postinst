@@ -1,0 +1,29 @@
+#!/bin/sh
+set -e
+
+[ "$1" = configure ] || exit 0
+
+if ! getent passwd copan >/dev/null; then
+	useradd --system --user-group --home-dir /var/lib/copan --no-create-home \
+		--shell /usr/sbin/nologin --comment "Copan monitoring agent" copan
+fi
+install -d -m 0750 -o root -g copan /etc/copan
+install -d -m 0700 -o copan -g copan /var/lib/copan
+
+# Enables the units on first install; later on, keeps what the admin chose.
+for unit in copan-agent.service copan-agent-update.timer; do
+	deb-systemd-helper unmask "$unit" >/dev/null || true
+	if deb-systemd-helper --quiet was-enabled "$unit"; then
+		deb-systemd-helper enable "$unit" >/dev/null || true
+	else
+		deb-systemd-helper update-state "$unit" >/dev/null || true
+	fi
+done
+
+if [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload || true
+	# A new agent without a config is skipped by its ConditionPathExists;
+	# install.sh starts it. copan-agent-update.service is left alone: it may
+	# be what is running this script.
+	deb-systemd-invoke restart copan-agent.service copan-agent-update.timer >/dev/null || true
+fi

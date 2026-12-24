@@ -668,35 +668,3 @@ func TestAppHealth(t *testing.T) {
 		t.Errorf("shop runs = %d, want 4", n)
 	}
 }
-
-func TestReportOffersAgentUpdate(t *testing.T) {
-	h := newHarness(t)
-	c, id := h.enrolled("web-01")
-	ctx := context.Background()
-	h.pool.Exec(ctx, `UPDATE servers SET host = '{"arch": "x86_64"}' WHERE id = $1`, id)
-	h.pool.Exec(ctx, `INSERT INTO agent_releases (version, arch, manifest, signature, sha256, size) VALUES ('10.0.0', 'amd64', '{"m":1}', '\x01', 'aa', 1)`)
-	h.pool.Exec(ctx, `UPDATE agent_rollout SET target_version = '10.0.0', max_parallel = 1`)
-
-	send := func(st *agentv1.UpdateStatus) *agentv1.AgentUpdate {
-		resp, err := c.Report(ctx, &agentv1.ReportRequest{AgentVersion: "9.9.9", Envelopes: []*agentv1.Envelope{metricsEnv(t0, 1)}, UpdateStatus: st})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.GetInstructions().GetUpdate()
-	}
-	if u := send(nil); u != nil {
-		t.Errorf("offered to an agent that sent no update status: %v", u)
-	}
-	u := send(&agentv1.UpdateStatus{State: agentv1.UpdateState_UPDATE_STATE_IDLE})
-	if u.GetVersion() != "10.0.0" || u.GetUrl() != "/download/10.0.0/copan-agent-linux-amd64" || string(u.GetManifest()) != `{"m":1}` {
-		t.Fatalf("offer %v", u)
-	}
-	send(&agentv1.UpdateStatus{State: agentv1.UpdateState_UPDATE_STATE_FAILED, Version: "10.0.0", Error: "sha256 mismatch"})
-	var state, msg string
-	var paused bool
-	h.pool.QueryRow(ctx, `SELECT update_state, update_error FROM servers WHERE id = $1`, id).Scan(&state, &msg)
-	h.pool.QueryRow(ctx, `SELECT paused FROM agent_rollout`).Scan(&paused)
-	if state != "failed" || msg != "sha256 mismatch" || !paused {
-		t.Errorf("state %q %q, paused %v", state, msg, paused)
-	}
-}

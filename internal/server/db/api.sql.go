@@ -666,7 +666,6 @@ func (q *Queries) SearchPackageNames(ctx context.Context, arg SearchPackageNames
 const serversOverview = `-- name: ServersOverview :many
 
 SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
-       s.update_state, s.update_version, s.update_error, s.update_changed_at,
        (s.token_hash IS NOT NULL)::boolean AS enrolled,
        coalesce(s.host->'os'->>'prettyName', '')::text AS os,
        coalesce(s.host->'nginx'->>'product', '')::text AS nginx_product,
@@ -704,10 +703,6 @@ type ServersOverviewRow struct {
 	AgentVersion    string     `json:"agent_version"`
 	LastSeenAt      *time.Time `json:"last_seen_at"`
 	CreatedAt       time.Time  `json:"created_at"`
-	UpdateState     string     `json:"update_state"`
-	UpdateVersion   string     `json:"update_version"`
-	UpdateError     string     `json:"update_error"`
-	UpdateChangedAt *time.Time `json:"update_changed_at"`
 	Enrolled        bool       `json:"enrolled"`
 	Os              string     `json:"os"`
 	NginxProduct    string     `json:"nginx_product"`
@@ -743,10 +738,6 @@ func (q *Queries) ServersOverview(ctx context.Context, arg ServersOverviewParams
 			&i.AgentVersion,
 			&i.LastSeenAt,
 			&i.CreatedAt,
-			&i.UpdateState,
-			&i.UpdateVersion,
-			&i.UpdateError,
-			&i.UpdateChangedAt,
 			&i.Enrolled,
 			&i.Os,
 			&i.NginxProduct,

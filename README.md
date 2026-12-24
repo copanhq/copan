@@ -44,7 +44,8 @@ Problems become alerts: one per problem, with a recovery message when it's fixed
 | Uptime, SSL, domain expiry and DNS change checks | Content checks |
 | CVEs from OSV.dev with CVSS v3.1 and v4.0 scores, end-of-life from endoflife.date | Upgrade plans |
 | Alerts to Telegram, Slack, email and webhooks (generic, PagerDuty, Opsgenie) | Escalation and on-call rotations |
-| Dashboard with admin and viewer roles | Agent self-update |
+| Dashboard with admin and viewer roles | |
+| Agent upgrades from a signed apt repository, canary servers first ([docs](docs/agent-releases.md)) | |
 
 Alert channel secrets such as bot tokens are encrypted in Postgres with a key kept outside the database; see [Secret key](#secret-key).
 
@@ -63,7 +64,6 @@ Open these before you install. The dashboard itself loads nothing from third par
 | `hooks.slack.com` | 443 | Slack alerts | When an alert fires | Same |
 | Your SMTP server | 587, or 465 / 25 | Email alerts | When an alert fires | Same |
 | `events.pagerduty.com` or `api.opsgenie.com` (EU: `events.eu.pagerduty.com`, `api.eu.opsgenie.com`), or your webhook's host | 443 | Webhook alerts | When an alert fires | Same |
-| `github.com`, `objects.githubusercontent.com` | 443 | Signed agent releases (`copan-server release add v0.3.0`) | When you publish a release | Copy the release files over and pass them to `release add` instead |
 | `data.iana.org` | 443 | List of RDAP servers per TLD (`/rdap/dns.json`) | Daily | Domain checks show `unknown` |
 | `whois.iana.org` | 43 | Finds the WHOIS server for TLDs without RDAP | Once per TLD | Domain checks for those TLDs show `unknown` |
 | Your TLDs' RDAP servers | 443 | Domain expiry | Daily per domain | Domain checks show `unknown` |
@@ -87,13 +87,13 @@ RDAP and WHOIS servers depend on your domains. Common ones:
 
 The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host, run `whois -h whois.iana.org tm`. RDAP servers can redirect and nameservers differ per domain, so if you filter by hostname, the simplest rule is to allow outbound TCP 443, 80, 43 and 53, and UDP 53. DNS checks try UDP first and fall back to TCP. If something on the network answers DNS queries itself, DNS checks show `unknown` and say so, rather than reporting your domains as broken.
 
-`HTTPS_PROXY` is honoured for OSV, endoflife.date, the package registries, GitHub releases, Telegram, Slack, webhooks and RDAP. Email goes directly to your SMTP server. Uptime, SSL and WHOIS always connect directly.
+`HTTPS_PROXY` is honoured for OSV, endoflife.date, the package registries, Telegram, Slack, webhooks and RDAP. Email goes directly to your SMTP server. Uptime, SSL and WHOIS always connect directly.
 
 ### To the Çopan server (inbound)
 
 | Port | From | Used for |
 | --- | --- | --- |
-| 443 | Every agent, and dashboard users | Agent data, `/install.sh`, `/download/*`, the dashboard |
+| 443 | Every agent, and dashboard users | Agent data, `/install.sh`, `/apt/*`, the dashboard |
 
 `copan-server` listens on `127.0.0.1:8080` behind nginx. Keep Postgres private.
 
@@ -101,7 +101,7 @@ The full RDAP list is at <https://data.iana.org/rdap/dns.json>. For a WHOIS host
 
 | Host | Port | Used for |
 | --- | --- | --- |
-| Your Çopan server, e.g. `monitor.example.com` | 443 | Install script, agent binary and all agent data |
+| Your Çopan server, e.g. `monitor.example.com` | 443 | Install script, agent package and all agent data. apt uses its own proxy settings (`Acquire::https::Proxy`) |
 | Your DNS resolver | 53 | Resolving the Çopan server |
 
 The agent contacts nothing else, and no inbound port is needed.
@@ -158,13 +158,9 @@ Build on any machine with Go and Node:
 (cd web && npm ci && npm run build)
 mkdir -p bin
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o bin/copan-server ./cmd/copan-server
-for arch in amd64 arm64; do
-  CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o bin/copan-agent-linux-$arch ./cmd/copan-agent
-  (cd bin && sha256sum copan-agent-linux-$arch > copan-agent-linux-$arch.sha256)
-done
 ```
 
-Copy `bin/copan-server` to `/usr/local/bin/` on the monitoring host, and the `copan-agent-linux-*` files to `/var/lib/copan-server/dist/` (create it first). The server hands those to new agents.
+Copy `bin/copan-server` to `/usr/local/bin/` on the monitoring host. The agent is published separately, as a signed apt repository the server hands out: do the [one-time setup](docs/agent-releases.md#one-time-setup), then `go run ./cmd/copan-release publish -channel stable 0.1.0`.
 
 ### 2. Database
 
@@ -267,30 +263,23 @@ The token works once and expires in 1 hour. Useful options:
 | Option | Meaning |
 | --- | --- |
 | `--groups www-data,deploy` | Extra groups, so the agent can read your app directories (replaces the list given last time; the log groups below are separate) |
-| `--release-key KEY` | Trust your own release signing key instead of the official one (agents you build yourself) |
-| `--no-self-update` | Trust no release key: upgrade only with `install.sh` |
-| `--binary PATH` | Install a local binary instead of downloading it |
-| `--uninstall` | Remove the service and binary, keeping config and data |
+| `--channel canary` | Get new agent versions before the other servers (default `stable`) |
+| `--uninstall` | Remove the package, keeping config and data |
 | `--uninstall --purge` | Also remove the config, data and `copan` user |
 
 Auth logs (SSH logins and failures, sudo, su, user and group changes) come from
 the auth and authpriv entries of the systemd journal, so no rsyslog or
 `/var/log/auth.log` is needed. Users limited to some sites can't see auth logs.
 
-`install.sh` gives the agent read access to logs on its own: the
-`systemd-journal` group (auth logs) and, where it exists, `adm` (nginx logs on
-Debian/Ubuntu are `0640 www-data:adm`). They live in their own drop-in,
-`copan-agent.service.d/logs.conf`, so `--groups` only needs the groups of your
-app directories. Agents installed before this get them on the next
-`curl … | sudo sh`. On RHEL-family systems nginx creates its logs without group
-read; set `create 0640 nginx adm` in `/etc/logrotate.d/nginx` or give `copan`
-an ACL.
+The agent runs with read access to logs: the `systemd-journal` group (auth
+logs) and `adm` (nginx logs on Ubuntu are `0640 www-data:adm`). `--groups` only
+needs the groups of your app directories.
 
-To upgrade, run the same `curl … | sudo sh` without arguments, or roll out a
-signed release to the whole fleet: `copan-server release add v0.3.0`, then
-**Settings → Agent updates**. Agents verify every release against the release
-key, a canary goes first, and a version that doesn't come up is rolled back.
-See [docs/agent-updates.md](docs/agent-updates.md).
+The agent is an apt package and upgrades itself: every server checks your
+Çopan server's repository once an hour and installs only what you signed. You
+release a new version with one command, to canary servers first; see
+[docs/agent-releases.md](docs/agent-releases.md). To upgrade a server right
+away, run the same `curl … | sudo sh` without arguments.
 
 ### Agent configuration
 
@@ -389,7 +378,7 @@ Metrics and check history are kept for 90 days.
 | `COPAN_DATABASE_URL` | Postgres connection string | Required |
 | `COPAN_PUBLIC_URL` | URL agents use to reach this server | |
 | `COPAN_LISTEN` | Listen address | `127.0.0.1:8080` |
-| `COPAN_DOWNLOAD_DIR` | Agent binaries for `/download` | `/var/lib/copan-server/dist` |
+| `COPAN_APT_DIR` | The agent's apt repository, served at `/apt` | `/srv/copan-apt` |
 | `COPAN_SECRET_KEY_FILE` | File with the key that encrypts channel secrets | `/var/lib/copan-server/secret.key` |
 | `COPAN_SECRET_KEY` | The key itself, base64; wins over the file | |
 
@@ -418,14 +407,14 @@ Channel configs (bot tokens; later SMTP passwords and webhook URLs) are encrypte
 ## Development
 
 ```
-cmd/            copan-server and copan-agent entry points
+cmd/            copan-server and copan-agent entry points, copan-release (apt repository)
 internal/agent  collectors, nginx parser, lock files, disk queue
 internal/server ingest, checks, vulns, alerts, notify, jobs, API, auth
 proto/, gen/    agent protocol (ConnectRPC) and generated code
 migrations/     goose SQL migrations (embedded)
 queries/        sqlc SQL queries
 web/            React dashboard, embedded with go:embed
-deploy/         install script, agent systemd unit, dev database
+deploy/         install script, agent package (deb/), dev database
 ```
 
 Run the tests against the Docker database:

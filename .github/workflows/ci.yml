@@ -213,8 +213,10 @@ jobs:
       - run: internal/agent/testdata/check.sh
 
   deploy:
-    name: deploy (install.sh, systemd unit)
+    name: deploy (apt repository, install.sh, upgrade)
     runs-on: ubuntu-24.04
+    env:
+      COPAN_APT_REPO: /tmp/www/apt
     steps:
       - uses: actions/checkout@v5
 
@@ -223,32 +225,26 @@ jobs:
           go-version-file: go.mod
 
       - name: shellcheck
-        run: shellcheck -s sh deploy/install.sh
+        run: shellcheck -s sh deploy/install.sh deploy/deb/postinst deploy/deb/prerm deploy/deb/postrm
 
-      - name: install.sh embeds the systemd units in deploy/ unchanged
+      # A throwaway key and a local web server in place of copan-server.
+      - name: publish to a test repository
         run: |
-          sed -n "/^cat >\"\$UNIT\" <<'UNIT'\$/,/^UNIT\$/p" deploy/install.sh | sed '1d;$d' | diff -u deploy/copan-agent.service -
-          sed -n "/^cat >\"\$UPDATE_PATH_UNIT\" <<'UPDATE_PATH'\$/,/^UPDATE_PATH\$/p" deploy/install.sh | sed '1d;$d' | diff -u deploy/copan-agent-update.path -
-          sed -n "/^cat >\"\$UPDATE_UNIT\" <<'UPDATE_UNIT'\$/,/^UPDATE_UNIT\$/p" deploy/install.sh | sed '1d;$d' | diff -u deploy/copan-agent-update.service -
-
-      - name: build agent
-        env:
-          CGO_ENABLED: "0"
-        run: go build -trimpath -o dist/copan-agent ./cmd/copan-agent
+          gpg --batch --passphrase '' --quick-generate-key "copan ci" rsa4096 sign never
+          echo "COPAN_APT_KEY=$(gpg --list-secret-keys --with-colons "copan ci" | awk -F: '/^fpr/ {print $10; exit}')" >>"$GITHUB_ENV"
+          go build -o /tmp/copan-release ./cmd/copan-release
 
       # The runner is a real Ubuntu with systemd: install for real, start, and
-      # check the sandbox doesn't break the agent. No server is reachable, so
-      # the agent must stay up and keep retrying registration.
+      # check the sandbox doesn't break the agent. No copan-server is
+      # reachable, so the agent must stay up and keep retrying registration.
       - name: install
         run: |
-          # A throwaway key: only checks that install.sh writes the keys file safely.
-          sudo deploy/install.sh --server https://monitor.example.com --enroll enroll_ci \
-            --binary dist/copan-agent --groups www-data --no-start \
-            --release-key gWrRC4ysb9/gd+BVltCDLQm/Z6WpVdcgjEaG+wRqaQg=
-          test "$(sudo stat -c '%U:%G %a' /etc/copan/release-keys)" = "root:copan 640"
-          sudo grep -qx "gWrRC4ysb9/gd+BVltCDLQm/Z6WpVdcgjEaG+wRqaQg=" /etc/copan/release-keys
-          sudo systemd-analyze verify /etc/systemd/system/copan-agent.service \
-            /etc/systemd/system/copan-agent-update.path /etc/systemd/system/copan-agent-update.service
+          /tmp/copan-release publish -skip-tests -channel stable 0.0.1
+          (cd /tmp/www && nohup python3 -m http.server 8000 --bind 127.0.0.1 >/tmp/www.log 2>&1 &)
+          sleep 1
+          sudo deploy/install.sh --server http://127.0.0.1:8000 --enroll enroll_ci --groups www-data
+          sudo systemd-analyze verify copan-agent.service copan-agent-update.service copan-agent-update.timer
+          systemctl is-enabled copan-agent.service copan-agent-update.timer
 
       - name: sandbox exposure stays low
         run: |
@@ -261,16 +257,26 @@ jobs:
 
       - name: service runs inside the sandbox
         run: |
-          sudo systemctl start copan-agent
           sleep 5
           sudo journalctl -u copan-agent --no-pager -o cat | tail -n 20
           systemctl is-active copan-agent
           sudo journalctl -u copan-agent --no-pager -o cat | grep -q "copan-agent starting"
           test "$(systemctl show copan-agent -p NRestarts --value)" = 0
 
+      - name: the update service upgrades it
+        run: |
+          /tmp/copan-release publish -skip-tests -channel stable 0.0.2
+          sudo systemctl start copan-agent-update.service
+          test "$(copan-agent version)" = 0.0.2
+          sleep 5 # let it start and log
+          systemctl is-active copan-agent
+          sudo journalctl -u copan-agent --no-pager -o cat | grep "copan-agent starting" | grep -q "version=0.0.2"
+
       - name: uninstall
         run: |
           sudo deploy/install.sh --uninstall --purge
           ! id copan
-          test ! -e /usr/local/bin/copan-agent
-          test ! -e /etc/systemd/system/copan-agent-update.path
+          test ! -e /usr/bin/copan-agent
+          test ! -e /etc/apt/sources.list.d/copan-agent.sources
+          test ! -e /etc/copan
+          sudo apt-get update -q

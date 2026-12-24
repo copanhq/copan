@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -391,31 +390,6 @@ func TestInstructionsAndDrift(t *testing.T) {
 	}
 	if !strings.Contains(e.log.String(), "clock differs from the server") {
 		t.Errorf("drift not logged:\n%s", e.log.String())
-	}
-}
-
-func TestUpdateStatusAndReported(t *testing.T) {
-	e := setup(t, "copan_secret")
-	var reported atomic.Int32
-	e.s.o.UpdateStatus = func() *agentv1.UpdateStatus {
-		return &agentv1.UpdateStatus{State: agentv1.UpdateState_UPDATE_STATE_STAGED, Version: "0.2.0"}
-	}
-	e.s.o.Reported = func() { reported.Add(1) }
-	e.srv.set(func(f *fakeServer) { f.failNext = 1 })
-	e.put(1, nil)
-	stop := e.run()
-	e.waitEmpty()
-	stop()
-
-	e.srv.mu.Lock()
-	defer e.srv.mu.Unlock()
-	for _, r := range e.srv.requests {
-		if r.GetUpdateStatus().GetVersion() != "0.2.0" {
-			t.Errorf("request without update status: %v", r)
-		}
-	}
-	if n := reported.Load(); n != 1 {
-		t.Errorf("Reported called %d times, want 1 (the failed attempt must not count)", n)
 	}
 }
 

@@ -24,9 +24,9 @@ message ReportRequest {
   string machine_id = 2;
   // Oldest first. May hold a backlog from the agent's disk queue.
   repeated Envelope envelopes = 3;
-  // Self-update progress. Sent by every agent that can update itself (one
-  // with release keys compiled in), so its absence means "update by hand".
-  UpdateStatus update_status = 4;
+  // Was update_status: self-update progress, before the agent was an apt package.
+  reserved 4;
+  reserved "update_status";
 }
 
 message Envelope {
@@ -56,53 +56,9 @@ message Instructions {
   bool send_inventory_now = 1;
   // 0 = keep the current interval.
   uint32 metrics_interval_seconds = 2;
-  // A newer agent release to install. Repeated on every report until the
-  // agent runs it; unset = stay on the current version.
-  AgentUpdate update = 3;
-}
-
-// ---------------------------------------------------------------- self-update
-//
-// Releases are signed offline with ed25519; the agent trusts only the public
-// keys compiled into it, never the server. See docs/agent-updates.md.
-
-message AgentUpdate {
-  // "0.2.0". Must match the signed manifest.
-  string version = 1;
-  // Where to download the binary, relative to server_url:
-  // "/download/0.2.0/copan-agent-linux-amd64". Never an absolute URL.
-  string url = 2;
-  // The release manifest, JSON {"version","arch","sha256","size"}, exactly
-  // the bytes that were signed.
-  bytes manifest = 3;
-  // ed25519 signature over the manifest (64 bytes).
-  bytes signature = 4;
-}
-
-enum UpdateState {
-  UPDATE_STATE_UNSPECIFIED = 0;
-  // Nothing in progress.
-  UPDATE_STATE_IDLE = 1;
-  // Downloading and checking the release. With an error: retrying.
-  UPDATE_STATE_DOWNLOADING = 2;
-  // Verified and handed to the root installer (copan-agent-update.path).
-  UPDATE_STATE_STAGED = 3;
-  // The installer put it in place and the new agent reported: done.
-  UPDATE_STATE_INSTALLED = 4;
-  // Rejected for good: bad signature, checksum, architecture, does not run.
-  UPDATE_STATE_FAILED = 5;
-  // Installed, but the new agent did not report in time; the previous
-  // binary is back.
-  UPDATE_STATE_ROLLED_BACK = 6;
-}
-
-message UpdateStatus {
-  UpdateState state = 1;
-  // The release the state is about; "" when idle.
-  string version = 2;
-  // For people: why it failed or is retrying.
-  string error = 3;
-  google.protobuf.Timestamp changed_at = 4;
+  // Was update: a release for the agent to install, before it was an apt package.
+  reserved 3;
+  reserved "update";
 }
 
 message RegisterRequest {

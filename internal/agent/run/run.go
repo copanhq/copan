@@ -50,11 +50,6 @@ func commit(c collect.Collector) {
 	}
 }
 
-// Updater stages a release the server offers (update.Stager).
-type Updater interface {
-	Offer(ctx context.Context, u *agentv1.AgentUpdate)
-}
-
 // Sender delivers what the collectors queued (sender.Sender).
 type Sender interface {
 	Run(ctx context.Context) error
@@ -68,9 +63,7 @@ type Agent struct {
 	Sender Sender
 	// Instructions from server responses (send_inventory_now, metrics interval).
 	Instructions <-chan *agentv1.Instructions
-	// Updater is optional: without it update offers are ignored.
-	Updater Updater
-	Log     *slog.Logger
+	Log          *slog.Logger
 
 	MinInterval  time.Duration // floor for any collector interval; default 5s
 	FlushTimeout time.Duration // how long shutdown may spend sending; default 10s
@@ -195,9 +188,6 @@ func (a *Agent) handleInstructions(ctx context.Context) {
 		case in := <-a.Instructions:
 			if in.GetSendInventoryNow() {
 				a.Trigger("inventory", "requested by server")
-			}
-			if u := in.GetUpdate(); u != nil && a.Updater != nil {
-				a.Updater.Offer(ctx, u) // non-blocking; repeated offers are ignored while busy
 			}
 			if s := in.GetMetricsIntervalSeconds(); s > 0 {
 				d := min(max(time.Duration(s)*time.Second, minMetricsInterval), maxMetricsInterval)

@@ -18,7 +18,8 @@ import (
 
 // Uptime requests https://host/ (falling back to http:// when nothing listens
 // on 443). Any HTTP response below 500 counts as up: 401/403/404 mean the site
-// answers, which is what uptime measures. Certificate problems are the SSL
+// answers, which is what uptime measures. A page that breaks off or stalls after
+// the headers is down: visitors don't get it either. Certificate problems are the SSL
 // check's job, so the uptime check doesn't verify certificates: an expired
 // cert yields one SSL alert, not an SSL alert plus a "site down".
 func (c *Checker) Uptime(ctx context.Context, host string) Result {
@@ -39,9 +40,14 @@ func (c *Checker) Uptime(ctx context.Context, host string) Result {
 	detail["status_code"], detail["latency_ms"] = r.status, ms
 	res := Result{Detail: detail, Latency: r.latency, HTTPStatus: r.status,
 		Message: fmt.Sprintf("HTTP %d in %dms", r.status, ms)}
-	if r.status >= 500 {
+	switch {
+	case r.status >= 500:
 		res.Status = StatusFail
-	} else {
+	case r.bodyErr != nil:
+		res.Status = StatusFail
+		res.Message = fmt.Sprintf("HTTP %d, but the page didn't load: %s", r.status, describeNetErr(r.bodyErr))
+		detail["error"] = "reading body: " + r.bodyErr.Error()
+	default:
 		res.Status = StatusOK
 	}
 	return res
@@ -51,7 +57,8 @@ type getResult struct {
 	url, finalURL string
 	status        int
 	latency       time.Duration
-	err           error
+	err           error // no response
+	bodyErr       error // response headers arrived, the body didn't
 }
 
 func (c *Checker) get(ctx context.Context, rawURL string) getResult {
@@ -91,7 +98,10 @@ func (c *Checker) get(ctx context.Context, rawURL string) getResult {
 		return res
 	}
 	res.latency = time.Since(start)
-	io.CopyN(io.Discard, resp.Body, 64<<10)
+	// io.EOF only means the page is shorter than 64 KB.
+	if _, err := io.CopyN(io.Discard, resp.Body, 64<<10); err != nil && !errors.Is(err, io.EOF) {
+		res.bodyErr = err
+	}
 	resp.Body.Close()
 	res.status = resp.StatusCode
 	res.finalURL = resp.Request.URL.String()

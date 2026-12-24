@@ -1,0 +1,12 @@
+[Unit]
+Description=Çopan agent: look for a new version every hour
+Documentation=https://github.com/copanhq/copan/blob/main/docs/agent-releases.md
+
+[Timer]
+OnCalendar=hourly
+# Spreads the fleet over the hour instead of upgrading every server at once.
+RandomizedDelaySec=55min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

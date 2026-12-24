@@ -9,7 +9,7 @@ import { AuthCard } from "@/components/auth";
 import { byTag, TimeChart } from "@/components/charts";
 import { Empty, ErrorBox, Loading, PageHeader, RangePicker } from "@/components/layout";
 import { NginxCard } from "@/components/nginx";
-import { AgentUpdateBadge, EOLBadge, Fail2banBadge, Meter, ServerStatusBadge, SeverityBadge } from "@/components/status";
+import { EOLBadge, Fail2banBadge, Meter, ServerStatusBadge, SeverityBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -80,10 +80,7 @@ export function ServersPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
-                      <div className="flex flex-col items-start gap-1">
-                        <span className="tabular-nums">{s.agent_version || "—"}</span>
-                        <AgentUpdateBadge update={s.update} />
-                      </div>
+                      <span className="tabular-nums">{s.agent_version || "—"}</span>
                     </TableCell>
                     <TableCell>
                       <Meter value={s.cpu_pct} />
@@ -251,7 +248,6 @@ export function ServerPage() {
           <span className="inline-flex items-center gap-2">
             <ServerStatusBadge status={s.status} /> last report {ago(s.last_seen_at)}
             {s.agent_version && <span>· agent {s.agent_version}</span>}
-            <AgentUpdateBadge update={s.update} />
           </span>
         }
         actions={<RangePicker value={range} onChange={setRange} />}

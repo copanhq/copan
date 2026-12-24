@@ -1,0 +1,9 @@
+# The Çopan repository may only ever provide copan-agent: nothing else in it
+# can be installed, or replace a package from Ubuntu.
+Package: *
+Pin: release o=Copan
+Pin-Priority: -1
+
+Package: copan-agent
+Pin: release o=Copan
+Pin-Priority: 500

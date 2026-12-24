@@ -3,7 +3,6 @@
 -- name: ServersOverview :many
 -- Scoped: servers hosting a site in scope, counting only what is in scope.
 SELECT s.id, s.name, s.hostname, s.agent_version, s.last_seen_at, s.created_at,
-       s.update_state, s.update_version, s.update_error, s.update_changed_at,
        (s.token_hash IS NOT NULL)::boolean AS enrolled,
        coalesce(s.host->'os'->>'prettyName', '')::text AS os,
        coalesce(s.host->'nginx'->>'product', '')::text AS nginx_product,

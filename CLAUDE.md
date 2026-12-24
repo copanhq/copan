@@ -62,6 +62,7 @@ copan-agent (Go, systemd)  ── HTTPS, outbound ──▶ nginx ─▶ copan-s
 copan/
 ├── cmd/copan-server/main.go
 ├── cmd/copan-agent/main.go
+├── cmd/copan-release/        # agent .deb + signed apt repository
 ├── proto/copan/agent/v1/agent.proto
 ├── gen/                      # buf-generated code
 ├── internal/
@@ -76,7 +77,7 @@ copan/
 ├── migrations/               # goose SQL
 ├── queries/                  # sqlc SQL
 ├── web/                      # Vite + React; web/embed.go exposes Dist
-├── deploy/                   # systemd units, install.sh, nginx example, docker-compose
+├── deploy/                   # install.sh, deb/ (agent package: units, scripts, pin), docker-compose
 ├── buf.yaml, buf.gen.yaml, sqlc.yaml, go.mod
 ```
 
@@ -116,7 +117,11 @@ sites:
     health_url: http://127.0.0.1:3000/api/_health
 ```
 
-Security: dedicated user, read-only access, outbound only, signed releases, self-update later.
+Security: dedicated user, read-only access, outbound only.
+
+Releases: Debian package in a gpg-signed apt repo (`cmd/copan-release`, run by hand on the release
+machine; no GitHub in the flow), served by copan-server at `/apt`, channels `canary` and `stable`;
+`copan-agent-update.timer` upgrades hourly with apt-get. See `docs/agent-releases.md`. The fleet is all Ubuntu.
 
 ## Data model (core)
 
@@ -152,7 +157,7 @@ with dedup, fleet overview with health score, per-site page, one-command agent i
 v2: deploy history (commit, date, package diff), client/owner per site, "where is package X@Y"
 search, DNS change tracking, content checks, OS security updates, backup freshness, app health
 via framework libs (DB/cache/queue/failed jobs/scheduler/pending migrations/debug=true), outdated
-packages, upgrade plan, maintenance windows, custom thresholds, audit log, agent self-update.
+packages, upgrade plan, maintenance windows, custom thresholds, audit log.
 
 v3: public status pages, Docker monitoring, log error counts, open ports/security headers,
 escalation/on-call/email, monthly PDF report per client, client access, public API.
@@ -162,7 +167,7 @@ escalation/on-call/email, monthly PDF report per client, client access, public A
 1. Agent: OS + nginx discovery + lock files; ingest endpoint; servers/sites list in UI
 2. External checks (uptime/SSL/domain) + Telegram alerts
 3. OSV + EOL, "vulnerabilities across fleet" screen
-4. Framework health libs, charts, agent self-update
+4. Framework health libs, charts, agent apt package
 
 ## Branding
 

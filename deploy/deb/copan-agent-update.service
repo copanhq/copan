@@ -1,0 +1,19 @@
+[Unit]
+Description=Çopan agent: upgrade from the Çopan apt repository
+Documentation=https://github.com/copanhq/copan/blob/main/docs/agent-releases.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/apt/sources.list.d/copan-agent.sources
+
+[Service]
+Type=oneshot
+# NEEDRESTART_SUSPEND: upgrading the agent must never make needrestart
+# restart nginx, php-fpm or anything else on the host.
+Environment=DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+# Refreshes only the Çopan repository, and upgrades only this package. apt
+# checks the repository's signature against /usr/share/keyrings/copan-agent.gpg.
+ExecStart=/usr/bin/apt-get update -q -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/copan-agent.sources -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any
+ExecStart=/usr/bin/apt-get install -q -y --only-upgrade -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=300 copan-agent
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=idle

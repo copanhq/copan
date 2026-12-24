@@ -25,26 +25,25 @@ import (
 const silentAfter = 3 * time.Minute
 
 type serverSummary struct {
-	ID           int64              `json:"id"`
-	Name         string             `json:"name"`
-	Hostname     string             `json:"hostname"`
-	OS           string             `json:"os"`
-	Nginx        string             `json:"nginx"`       // "1.24.0", "openresty 1.25.3.1"; "" unknown
-	ModSecurity  bool               `json:"modsecurity"` // connector loaded
-	Fail2ban     string             `json:"fail2ban"`    // on | no_jails | off | unknown (no systemd state); "" not installed
-	Fail2banVer  string             `json:"fail2ban_version"`
-	AgentVersion string             `json:"agent_version"`
-	Update       *agentUpdateStatus `json:"update"` // nil: the agent can't update itself
-	LastSeenAt   *time.Time         `json:"last_seen_at"`
-	Status       string             `json:"status"` // online | silent | pending (not enrolled yet)
-	Sites        int32              `json:"sites"`
-	Critical     int32              `json:"critical"`
-	Warning      int32              `json:"warning"`
-	CPU          *float64           `json:"cpu_pct"`
-	Mem          *float64           `json:"mem_pct"`
-	Disk         *float64           `json:"disk_pct"` // fullest mount
-	Load         *float64           `json:"load"`
-	Cores        *float64           `json:"cores"`
+	ID           int64      `json:"id"`
+	Name         string     `json:"name"`
+	Hostname     string     `json:"hostname"`
+	OS           string     `json:"os"`
+	Nginx        string     `json:"nginx"`       // "1.24.0", "openresty 1.25.3.1"; "" unknown
+	ModSecurity  bool       `json:"modsecurity"` // connector loaded
+	Fail2ban     string     `json:"fail2ban"`    // on | no_jails | off | unknown (no systemd state); "" not installed
+	Fail2banVer  string     `json:"fail2ban_version"`
+	AgentVersion string     `json:"agent_version"`
+	LastSeenAt   *time.Time `json:"last_seen_at"`
+	Status       string     `json:"status"` // online | silent | pending (not enrolled yet)
+	Sites        int32      `json:"sites"`
+	Critical     int32      `json:"critical"`
+	Warning      int32      `json:"warning"`
+	CPU          *float64   `json:"cpu_pct"`
+	Mem          *float64   `json:"mem_pct"`
+	Disk         *float64   `json:"disk_pct"` // fullest mount
+	Load         *float64   `json:"load"`
+	Cores        *float64   `json:"cores"`
 }
 
 func (a *API) serverSummaries(r *http.Request, v view) ([]serverSummary, error) {
@@ -88,7 +87,6 @@ func (a *API) serverSummaries(r *http.Request, v view) ([]serverSummary, error) 
 			ID: s.ID, Name: s.Name, Hostname: s.Hostname, OS: s.Os, AgentVersion: s.AgentVersion,
 			Nginx: nginxLabel(s.NginxProduct, s.NginxVersion), ModSecurity: s.Modsecurity,
 			Fail2ban: s.Fail2ban, Fail2banVer: s.Fail2banVersion,
-			Update:     updateStatus(s.UpdateState, s.UpdateVersion, s.UpdateError, s.UpdateChangedAt),
 			LastSeenAt: s.LastSeenAt, Status: st, Sites: s.Sites, Critical: s.Critical, Warning: s.Warning,
 			CPU: get(s.ID, "cpu.usage_pct"), Mem: get(s.ID, "mem.used_pct"), Disk: get(s.ID, "disk.used_pct"),
 			Load: get(s.ID, "load.1"), Cores: get(s.ID, "cpu.cores"),

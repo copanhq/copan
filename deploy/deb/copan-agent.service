@@ -3,12 +3,17 @@ Description=Çopan monitoring agent
 Documentation=https://github.com/copanhq/copan
 After=network-online.target
 Wants=network-online.target
+# The package is installed before install.sh writes the config.
+ConditionPathExists=/etc/copan/agent.yaml
 
 [Service]
 Type=simple
 User=copan
 Group=copan
-ExecStart=/usr/local/bin/copan-agent run --config /etc/copan/agent.yaml
+# Read access to logs: the system journal (auth logs), and /var/log, where
+# nginx logs are 0640 www-data:adm. install.sh --groups adds more in a drop-in.
+SupplementaryGroups=systemd-journal adm
+ExecStart=/usr/bin/copan-agent run --config /etc/copan/agent.yaml
 
 # Crash or bad deploy: retry forever, slowly. The disk queue keeps data meanwhile.
 Restart=always

@@ -139,6 +139,44 @@ func TestUptime(t *testing.T) {
 	}
 }
 
+func TestUptimeBody(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		status  string
+		message string // prefix
+	}{
+		{"cut off", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "1000")
+			w.Write([]byte("<html>"))
+		}, StatusFail, "HTTP 200, but the page didn't load: unexpected EOF"},
+		{"stalled", func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("<html>"))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}, StatusFail, "HTTP 200, but the page didn't load: timeout"},
+		{"5xx cut off keeps the status message", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "1000")
+			w.WriteHeader(http.StatusBadGateway)
+		}, StatusFail, "HTTP 502 in "},
+		{"larger than the read limit", func(w http.ResponseWriter, r *http.Request) {
+			w.Write(make([]byte, 1<<20))
+		}, StatusOK, "HTTP 200 in "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewTLSServer(tc.handler)
+			defer srv.Close()
+			c := checker()
+			c.UptimeTimeout = 500 * time.Millisecond
+			c.Dial = dialTo(srv.Listener.Addr().String(), "")
+			r := c.Uptime(context.Background(), "shop.example.com")
+			if r.Status != tc.status || !strings.HasPrefix(r.Message, tc.message) || r.HTTPStatus == 0 {
+				t.Errorf("got %+v", r)
+			}
+		})
+	}
+}
+
 // ---- SSL ----
 
 type pki struct {

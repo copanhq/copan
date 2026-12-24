@@ -45,7 +45,7 @@ Usage:
   copan-server <command> [flags]
 
 Commands:
-  serve      run the HTTP server (agent ingest, /install.sh, /download) and background jobs
+  serve      run the HTTP server (agent ingest, /install.sh, /apt) and background jobs
   migrate    apply database migrations (migrate status: show versions)
   enroll     add a server and print its one-time enrollment token
   user       manage dashboard users: add, list, passwd, role, disable, enable, remove
@@ -55,16 +55,13 @@ Commands:
   vulns      vulnerabilities across the fleet (vulns sync: ask OSV now)
   eol        end-of-life runtimes, frameworks and OSes (eol sync: refresh now)
   packages   where a package is used: packages --name laravel/framework
-  release    agent releases for self-update: release add [--latest] v0.3.0 | BINARY..., release list
   version    print version
 
 Environment:
   COPAN_DATABASE_URL   postgres://user:pass@host:5432/copan   (required)
   COPAN_LISTEN         listen address (default 127.0.0.1:8080; put nginx in front)
   COPAN_PUBLIC_URL     URL agents use, e.g. https://monitor.company.tm
-  COPAN_DOWNLOAD_DIR   agent binaries for /download (default /var/lib/copan-server/dist)
-  COPAN_RELEASE_KEYS   release public keys for "release add" (default: the official ones)
-  COPAN_RELEASE_URL    where "release add VERSION" downloads from (default: GitHub releases)
+  COPAN_APT_DIR        apt repository served at /apt (default /srv/copan-apt)
 `
 
 // Agent inventories with thousands of packages per site are big; the agent
@@ -106,8 +103,6 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = cmdEOL(ctx, rest, stdout, stderr, log)
 	case "packages":
 		err = cmdPackages(ctx, rest, stdout, stderr)
-	case "release":
-		err = cmdRelease(ctx, rest, stdout, stderr)
 	case "version", "--version":
 		fmt.Fprintln(stdout, version)
 		return 0
@@ -126,7 +121,7 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 type env struct {
-	databaseURL, listen, publicURL, downloadDir string
+	databaseURL, listen, publicURL, aptDir string
 }
 
 func loadEnv() (env, error) {
@@ -134,7 +129,7 @@ func loadEnv() (env, error) {
 		databaseURL: os.Getenv("COPAN_DATABASE_URL"),
 		listen:      cmpOr(os.Getenv("COPAN_LISTEN"), "127.0.0.1:8080"),
 		publicURL:   strings.TrimRight(os.Getenv("COPAN_PUBLIC_URL"), "/"),
-		downloadDir: cmpOr(os.Getenv("COPAN_DOWNLOAD_DIR"), "/var/lib/copan-server/dist"),
+		aptDir:      cmpOr(os.Getenv("COPAN_APT_DIR"), "/srv/copan-apt"),
 	}
 	if e.databaseURL == "" {
 		return e, errors.New("COPAN_DATABASE_URL is not set")
@@ -233,7 +228,7 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer, log *slog.Lo
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("copan-server listening", "addr", e.listen, "version", version, "public_url", e.publicURL, "download_dir", e.downloadDir)
+	log.Info("copan-server listening", "addr", e.listen, "version", version, "public_url", e.publicURL, "apt_dir", e.aptDir)
 
 	select {
 	case err := <-errc:
@@ -260,8 +255,7 @@ func router(pool *pgxpool.Pool, e env, box *secrets.Box, log *slog.Logger) http.
 		w.Write([]byte("ok\n"))
 	})
 	r.Get("/install.sh", web.InstallScript)
-	r.Get("/download/{file}", web.Downloads(e.downloadDir))
-	r.Get("/download/{version}/{file}", web.Downloads(e.downloadDir))
+	r.Get("/apt/*", web.Apt(e.aptDir))
 
 	// Connect: one handler per procedure under /copan.agent.v1.AgentService/.
 	cs := connect.NewServer(ingest.Auth(db.New(pool)))

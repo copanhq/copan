@@ -2,12 +2,11 @@
 // Copyright (C) 2026 Shyhyyev Shyhy
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Pause, Pencil, Play, Plus, Send, Square, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Navigate } from "react-router";
 import { toast } from "sonner";
 import { Empty, ErrorBox, Loading, NativeSelect, PageHeader, useMe } from "@/components/layout";
-import { AgentUpdateBadge, RolloutPhaseBadge } from "@/components/status";
 import { ThresholdsTab } from "@/components/thresholds";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
-import type { AgentUpdates, Channel, ChannelType, ServerSummary, UserRow } from "@/lib/types";
+import type { Channel, ChannelType, ServerSummary, UserRow } from "@/lib/types";
 
 const fail = (e: Error) => toast.error(e.message);
 
@@ -130,182 +129,6 @@ function ServersTab() {
                         <Trash2 />
                       </Button>
                     </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-type RolloutForm = { target_version: string; canary_server_id: number | null; max_parallel: number; paused: boolean };
-
-function AgentUpdatesTab() {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["agent-updates"], queryFn: () => api.get<AgentUpdates>("/agent-updates"), refetchInterval: 15_000 });
-  const [draft, setDraft] = useState<RolloutForm | null>(null);
-  const save = useMutation({
-    mutationFn: (body: RolloutForm) => api.put("/agent-updates/rollout", body),
-    onSuccess: () => {
-      setDraft(null);
-      qc.invalidateQueries({ queryKey: ["agent-updates"] });
-      qc.invalidateQueries({ queryKey: ["servers"] });
-    },
-    onError: fail,
-  });
-
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <ErrorBox error={q.error} />;
-  const { releases, rollout, servers, counts } = q.data;
-  const current: RolloutForm = { target_version: rollout.target_version, canary_server_id: rollout.canary_server_id, max_parallel: rollout.max_parallel, paused: rollout.paused };
-  const form = draft ?? { ...current, target_version: current.target_version || releases[0]?.version || "" };
-  const set = (patch: Partial<RolloutForm>) => setDraft({ ...form, ...patch });
-  const active = rollout.target_version !== "";
-  const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(current);
-  const total = servers.length;
-  const done = counts.done ?? 0;
-
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Rollout</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {releases.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No releases yet. Sign them on the release machine (<code>copan-release sign</code>), then publish them here with{" "}
-              <code>copan-server release add dist/copan-agent-linux-*</code>.
-            </p>
-          ) : (
-            <>
-              {active && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                  <span>
-                    Rolling out <b>{rollout.target_version}</b>
-                    {rollout.started_at && <span className="text-muted-foreground"> since {ago(rollout.started_at)}</span>}
-                  </span>
-                  <span className="tabular-nums">
-                    {done} / {total} done
-                  </span>
-                  {(counts.updating ?? 0) > 0 && <span className="text-muted-foreground tabular-nums">{counts.updating} updating</span>}
-                  {(counts.failed ?? 0) > 0 && <span className="font-medium text-destructive tabular-nums">{counts.failed} failed</span>}
-                  {(counts.manual ?? 0) > 0 && <span className="text-muted-foreground tabular-nums">{counts.manual} need install.sh</span>}
-                  {rollout.paused && <span className="font-medium text-warn">paused</span>}
-                </div>
-              )}
-              {rollout.pause_reason && (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-sm text-destructive">
-                  Paused after a failed update: {rollout.pause_reason}. Resuming continues with the other servers; the failed one is not retried.
-                </p>
-              )}
-              <div className="grid max-w-2xl gap-4 sm:grid-cols-3">
-                <div className="space-y-1.5">
-                  <Label>Target version</Label>
-                  <NativeSelect
-                    aria-label="Target version"
-                    className="w-full"
-                    value={form.target_version}
-                    onChange={(v) => set({ target_version: v })}
-                    options={releases.map((r) => ({ value: r.version, label: `${r.version} (${r.arches.join(", ")})` }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Canary server</Label>
-                  <NativeSelect
-                    aria-label="Canary server"
-                    className="w-full"
-                    value={form.canary_server_id == null ? "" : String(form.canary_server_id)}
-                    onChange={(v) => set({ canary_server_id: v === "" ? null : Number(v) })}
-                    options={[{ value: "", label: "None" }, ...servers.map((s) => ({ value: String(s.id), label: s.name }))]}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="ro-parallel">At most updating at once</Label>
-                  <Input id="ro-parallel" type="number" min={1} max={100} value={form.max_parallel} onChange={(e) => set({ max_parallel: Math.max(1, Number(e.target.value) || 1) })} />
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                The canary updates first; the rest wait until it runs the target. Agents verify every release against the signing keys compiled into them, refuse downgrades, and roll back
-                if the new version doesn't report within 5 minutes. A failure pauses the rollout.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {!active || rollout.target_version !== form.target_version ? (
-                  <Button disabled={save.isPending || !form.target_version} onClick={() => save.mutate({ ...form, paused: false })}>
-                    <Play /> {active ? `Switch to ${form.target_version}` : "Start rollout"}
-                  </Button>
-                ) : (
-                  <>
-                    {changed && (
-                      <Button disabled={save.isPending} onClick={() => save.mutate(form)}>
-                        Save
-                      </Button>
-                    )}
-                    <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate({ ...form, paused: !rollout.paused })}>
-                      {rollout.paused ? <Play /> : <Pause />} {rollout.paused ? "Resume" : "Pause"}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={save.isPending}
-                      onClick={() => {
-                        if (confirm("Stop the rollout? Servers already updated stay on the new version.")) save.mutate({ ...form, target_version: "", paused: false });
-                      }}
-                    >
-                      <Square /> Stop
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Agents</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {servers.length === 0 ? (
-            <Empty>No enrolled servers.</Empty>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Server</TableHead>
-                  <TableHead>Agent</TableHead>
-                  <TableHead>Arch</TableHead>
-                  <TableHead>Rollout</TableHead>
-                  <TableHead>Last update status</TableHead>
-                  <TableHead className="text-right">Last report</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {servers.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell className="font-medium">
-                      {s.name}
-                      {s.id === rollout.canary_server_id && <span className="ml-2 text-xs text-muted-foreground">canary</span>}
-                    </TableCell>
-                    <TableCell className="tabular-nums">{s.agent_version || "—"}</TableCell>
-                    <TableCell className="text-muted-foreground">{s.arch || "—"}</TableCell>
-                    <TableCell>
-                      <RolloutPhaseBadge phase={s.phase} />
-                    </TableCell>
-                    <TableCell className="max-w-md">
-                      {s.update ? (
-                        <div className="flex flex-col items-start gap-1">
-                          <AgentUpdateBadge update={s.update} />
-                          {s.update.state === "installed" && <span className="text-xs text-muted-foreground">installed {s.update.version}</span>}
-                          {s.update.error && <span className="text-xs break-words text-muted-foreground">{s.update.error}</span>}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">can't self-update</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right text-muted-foreground">{ago(s.last_seen_at)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -743,7 +566,6 @@ export function SettingsPage() {
       <Tabs defaultValue="servers">
         <TabsList>
           <TabsTrigger value="servers">Servers</TabsTrigger>
-          <TabsTrigger value="agent-updates">Agent updates</TabsTrigger>
           <TabsTrigger value="channels">Alert channels</TabsTrigger>
           <TabsTrigger value="thresholds">Alert thresholds</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
@@ -751,9 +573,6 @@ export function SettingsPage() {
         </TabsList>
         <TabsContent value="servers" className="mt-4">
           <ServersTab />
-        </TabsContent>
-        <TabsContent value="agent-updates" className="mt-4">
-          <AgentUpdatesTab />
         </TabsContent>
         <TabsContent value="channels" className="mt-4">
           <ChannelsTab />
